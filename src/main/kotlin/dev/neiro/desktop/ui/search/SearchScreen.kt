@@ -32,7 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun SearchScreen() {
+fun SearchScreen(onAlbumClick: (dev.neiro.desktop.data.api.AlbumDto) -> Unit = {}) {
     val palette = LocalNeiroPalette.current
     val client by AppState.client.collectAsState()
     val scope = rememberCoroutineScope()
@@ -114,12 +114,7 @@ fun SearchScreen() {
                             title = album.name,
                             subtitle = album.artist ?: "",
                             roundImage = false
-                        ) {
-                            scope.launch {
-                                val full = client?.getAlbum(album.id)
-                                full?.song?.let { AppState.player.playQueue(it, 0) }
-                            }
-                        }
+                        ) { onAlbumClick(album) }
                     }
                 }
                 if (r.artist.isNotEmpty()) {

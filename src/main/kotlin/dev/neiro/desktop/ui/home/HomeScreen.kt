@@ -1,156 +1,407 @@
 package dev.neiro.desktop.ui.home
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.AlbumDto
+import dev.neiro.desktop.data.api.ArtistIndexEntry
+import dev.neiro.desktop.data.api.LastFmClient
+import dev.neiro.desktop.data.api.PlaylistDto
 import dev.neiro.desktop.data.api.SubsonicClient
+import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+// ── Section items ─────────────────────────────────────────────────────────────
+
+sealed class DesktopSectionItems {
+    // scrobbles: albumName.lowercase() -> user play count (only for Last.fm sections)
+    data class Albums(val items: List<AlbumDto>, val scrobbles: Map<String, Long> = emptyMap()) : DesktopSectionItems()
+    data class Artists(val items: List<ArtistIndexEntry>) : DesktopSectionItems()
+    data class Playlists(val items: List<PlaylistDto>) : DesktopSectionItems()
+    object Empty : DesktopSectionItems()
+    fun isEmpty() = when (this) {
+        is Albums    -> items.isEmpty()
+        is Artists   -> items.isEmpty()
+        is Playlists -> items.isEmpty()
+        is Empty     -> true
+    }
+}
+
+data class DesktopSection(
+    val config: HomeSectionConfig,
+    val items: DesktopSectionItems = DesktopSectionItems.Empty,
+    val loading: Boolean = true
+)
+
+// ── HomeScreen ────────────────────────────────────────────────────────────────
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(
+    onAlbumClick: (AlbumDto) -> Unit = {},
+    onArtistClick: (ArtistIndexEntry) -> Unit = {}
+) {
     val palette = LocalNeiroPalette.current
     val client by AppState.client.collectAsState()
+    val prefs by DesktopPreferences.prefs.collectAsState()
     val scope = rememberCoroutineScope()
 
-    var recentAlbums by remember { mutableStateOf<List<AlbumDto>>(emptyList()) }
-    var frequentAlbums by remember { mutableStateOf<List<AlbumDto>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    val configs = remember(prefs.homeSectionsJson) {
+        if (prefs.homeSectionsJson.isNotBlank())
+            prefs.homeSectionsJson.toHomeSectionConfigs().filter { it.enabled }
+        else
+            DEFAULT_HOME_SECTIONS.filter { it.enabled }
+    }
 
-    LaunchedEffect(client) {
+    var sections by remember(configs) {
+        mutableStateOf(configs.map { DesktopSection(it) })
+    }
+
+    LaunchedEffect(client, configs, prefs.lastFmUsername) {
         val c = client ?: return@LaunchedEffect
-        loading = true
-        launch { recentAlbums = c.getAlbumList("newest", 20) }
-        launch { frequentAlbums = c.getAlbumList("frequent", 20) }
-        loading = false
+        sections = configs.map { DesktopSection(it) } // reset to loading state
+        val mutex = Mutex()
+        configs.forEachIndexed { index, config ->
+            scope.launch {
+                val items = fetchItems(config, c, prefs.lastFmUsername, prefs.lastFmPeriod)
+                mutex.withLock {
+                    sections = sections.toMutableList().also {
+                        if (index < it.size) it[index] = DesktopSection(config, items, loading = false)
+                    }
+                }
+            }
+        }
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(palette.background),
-        contentPadding = PaddingValues(bottom = 16.dp)
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
             Text(
-                text = "Home",
+                "Home",
                 color = palette.textPrimary,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 24.dp, top = 28.dp, bottom = 16.dp)
+                modifier = Modifier.padding(start = 28.dp, top = 28.dp, bottom = 8.dp)
             )
         }
 
-        if (loading && recentAlbums.isEmpty()) {
-            item {
-                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = palette.accent)
+        sections.forEach { section ->
+            item(key = section.config.id) {
+                when {
+                    section.loading -> ShimmerSection(section.config.title, section.config.layout)
+                    section.items.isEmpty() -> Unit
+                    else -> SectionBlock(section = section, client = client, onAlbumClick = onAlbumClick, onArtistClick = onArtistClick)
                 }
-            }
-        }
-
-        if (recentAlbums.isNotEmpty()) {
-            item {
-                HomeSection(
-                    title = "Recently Added",
-                    albums = recentAlbums,
-                    client = client
-                )
-            }
-        }
-
-        if (frequentAlbums.isNotEmpty()) {
-            item {
-                HomeSection(
-                    title = "Most Played",
-                    albums = frequentAlbums,
-                    client = client
-                )
             }
         }
     }
 }
 
+// ── Data fetching ─────────────────────────────────────────────────────────────
+
+private suspend fun fetchItems(
+    config: HomeSectionConfig,
+    client: SubsonicClient,
+    lastFmUsername: String = "",
+    lastFmPeriod: String = "1month"
+): DesktopSectionItems = runCatching {
+    if (config.dataSource == DataSource.LASTFM && lastFmUsername.isNotBlank()) {
+        fetchLastFmItems(config, client, lastFmUsername, lastFmPeriod)
+    } else {
+        when (config.contentType) {
+            SectionContentType.ALBUMS ->
+                DesktopSectionItems.Albums(client.getAlbumList(config.sortType.apiType, config.size))
+            SectionContentType.ARTISTS ->
+                DesktopSectionItems.Artists(client.getArtists().take(config.size))
+            SectionContentType.PLAYLISTS ->
+                DesktopSectionItems.Playlists(client.getPlaylists().take(config.size))
+            else -> DesktopSectionItems.Empty
+        }
+    }
+}.getOrElse { DesktopSectionItems.Empty }
+
+private suspend fun fetchLastFmItems(
+    config: HomeSectionConfig,
+    client: SubsonicClient,
+    username: String,
+    period: String
+): DesktopSectionItems {
+    val lfm = LastFmClient()
+    return when (config.contentType) {
+        SectionContentType.ALBUMS -> {
+            val topAlbums = lfm.getTopAlbums(username, period, config.size)
+            val scrobblesMap = topAlbums.associate { it.name.lowercase() to it.playCountInt.toLong() }
+            val matched = coroutineScope {
+                topAlbums.map { lfmAlbum ->
+                    async {
+                        client.search(lfmAlbum.name).album.firstOrNull {
+                            it.name.equals(lfmAlbum.name, ignoreCase = true)
+                        } ?: client.search("${lfmAlbum.name} ${lfmAlbum.artist.name}").album.firstOrNull {
+                            it.name.equals(lfmAlbum.name, ignoreCase = true)
+                        }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            DesktopSectionItems.Albums(matched, scrobblesMap)
+        }
+        SectionContentType.ARTISTS -> {
+            val topArtists = lfm.getTopArtists(username, period, config.size)
+            val allLocalArtists = client.getArtists()
+            val matched = topArtists.mapNotNull { lfmArtist ->
+                allLocalArtists.firstOrNull { it.name.equals(lfmArtist.name, ignoreCase = true) }
+            }
+            DesktopSectionItems.Artists(matched)
+        }
+        else -> DesktopSectionItems.Empty
+    }
+}
+
+// ── Section block ─────────────────────────────────────────────────────────────
+
 @Composable
-private fun HomeSection(title: String, albums: List<AlbumDto>, client: SubsonicClient?) {
-    val palette = LocalNeiroPalette.current
-    Column {
+private fun SectionBlock(section: DesktopSection, client: SubsonicClient?, onAlbumClick: (AlbumDto) -> Unit, onArtistClick: (ArtistIndexEntry) -> Unit = {}) {
+    Column(modifier = Modifier.padding(bottom = 28.dp)) {
         Text(
-            text = title,
-            color = palette.textPrimary,
+            section.config.title,
+            color = LocalNeiroPalette.current.textPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 24.dp, bottom = 12.dp)
+            modifier = Modifier.padding(start = 28.dp, bottom = 12.dp)
         )
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(albums) { album ->
-                AlbumCard(album = album, client = client)
+        when (val items = section.items) {
+            is DesktopSectionItems.Albums -> {
+                val itemSize = when (section.config.itemSize) {
+                    ItemSize.SMALL  -> 130.dp
+                    ItemSize.LARGE  -> 220.dp
+                    else            -> 170.dp
+                }
+                if (section.config.layout == SectionLayout.GRID) {
+                    AlbumGrid(items.items, itemSize, client, items.scrobbles, onClick = onAlbumClick)
+                } else {
+                    AlbumShelf(items.items, itemSize, section.config.itemShape, client, items.scrobbles, onClick = onAlbumClick)
+                }
             }
+            is DesktopSectionItems.Artists ->
+                ArtistShelf(items.items, client, onArtistClick)
+            is DesktopSectionItems.Playlists -> {
+                val scope = rememberCoroutineScope()
+                PlaylistShelf(items.items, client) { pl ->
+                    scope.launch {
+                        client?.getPlaylist(pl.id)?.entry?.let { AppState.player.playQueue(it) }
+                    }
+                }
+            }
+            else -> Unit
         }
-        Spacer(Modifier.height(24.dp))
+    }
+}
+
+// ── Album shelf ───────────────────────────────────────────────────────────────
+
+@Composable
+private fun AlbumShelf(
+    albums: List<AlbumDto>,
+    itemSize: Dp,
+    shape: ItemShape,
+    client: SubsonicClient?,
+    scrobbles: Map<String, Long> = emptyMap(),
+    onClick: (AlbumDto) -> Unit
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        items(albums, key = { it.id }) { album ->
+            AlbumCard(album, itemSize, shape, client, scrobbles[album.name.lowercase()] ?: 0L, onClick)
+        }
     }
 }
 
 @Composable
-private fun AlbumCard(album: AlbumDto, client: SubsonicClient?) {
-    val palette = LocalNeiroPalette.current
-    val scope = rememberCoroutineScope()
-
-    Column(
-        modifier = Modifier
-            .width(160.dp)
-            .clickable {
-                scope.launch {
-                    val full = client?.getAlbum(album.id)
-                    val songs = full?.song ?: return@launch
-                    AppState.player.playQueue(songs, 0)
+private fun AlbumGrid(
+    albums: List<AlbumDto>,
+    itemSize: Dp,
+    client: SubsonicClient?,
+    scrobbles: Map<String, Long> = emptyMap(),
+    onClick: (AlbumDto) -> Unit
+) {
+    val rows = albums.chunked(4)
+    Column(modifier = Modifier.padding(horizontal = 28.dp)) {
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                row.forEach { album ->
+                    AlbumCard(album, itemSize, ItemShape.ROUNDED, client, scrobbles[album.name.lowercase()] ?: 0L, onClick)
                 }
+                repeat(4 - row.size) { Spacer(Modifier.width(itemSize)) }
             }
-    ) {
-        val coverUrl = album.coverArt?.let { client?.coverArtUrl(it) }
+            Spacer(Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun AlbumCard(
+    album: AlbumDto,
+    size: Dp,
+    shape: ItemShape,
+    client: SubsonicClient?,
+    scrobbles: Long = 0L,
+    onClick: (AlbumDto) -> Unit
+) {
+    val palette = LocalNeiroPalette.current
+    val clipShape = when (shape) {
+        ItemShape.CIRCLE  -> CircleShape
+        ItemShape.ROUNDED -> RoundedCornerShape(10.dp)
+        else              -> RoundedCornerShape(6.dp)
+    }
+    Column(modifier = Modifier.width(size).clickable { onClick(album) }) {
         AsyncImage(
-            model = coverUrl,
+            model = album.coverArt?.let { client?.coverArtUrl(it) },
             contentDescription = album.name,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(160.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(NieroSurfaceHigh)
+            modifier = Modifier.size(size).clip(clipShape).background(NieroSurfaceHigh)
         )
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = album.name,
-            color = palette.textPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = album.artist ?: "",
-            color = palette.textSecondary,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Text(album.name, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (scrobbles > 0) {
+            Text(
+                fmtCount(scrobbles) + " scrobbles",
+                color = palette.accent,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        } else {
+            Text(album.artist ?: "", color = palette.textSecondary, fontSize = 12.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+private fun fmtCount(n: Long) = when {
+    n >= 1_000_000 -> "%.1fM".format(n / 1_000_000.0)
+    n >= 1_000     -> "%.1fK".format(n / 1_000.0)
+    else           -> n.toString()
+}
+
+// ── Artist shelf ──────────────────────────────────────────────────────────────
+
+@Composable
+private fun ArtistShelf(artists: List<ArtistIndexEntry>, client: SubsonicClient?, onClick: (ArtistIndexEntry) -> Unit = {}) {
+    val palette = LocalNeiroPalette.current
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        items(artists, key = { it.id }) { artist ->
+            Column(
+                modifier = Modifier.width(110.dp).clickable { onClick(artist) },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                AsyncImage(
+                    model = artist.coverArt?.let { client?.coverArtUrl(it) },
+                    contentDescription = artist.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(110.dp).clip(CircleShape).background(NieroSurfaceHigh)
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(artist.name, color = palette.textPrimary, fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+// ── Playlist shelf ────────────────────────────────────────────────────────────
+
+@Composable
+private fun PlaylistShelf(
+    playlists: List<PlaylistDto>,
+    client: SubsonicClient?,
+    onClick: (PlaylistDto) -> Unit
+) {
+    val palette = LocalNeiroPalette.current
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        items(playlists, key = { it.id }) { pl ->
+            Column(modifier = Modifier.width(150.dp).clickable { onClick(pl) }) {
+                AsyncImage(
+                    model = pl.coverArt?.let { client?.coverArtUrl(it) },
+                    contentDescription = pl.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(150.dp).clip(RoundedCornerShape(10.dp)).background(NieroSurfaceHigh)
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(pl.name, color = palette.textPrimary, fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${pl.songCount} songs", color = palette.textSecondary, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+// ── Shimmer placeholder ───────────────────────────────────────────────────────
+
+@Composable
+private fun ShimmerSection(title: String, layout: SectionLayout) {
+    val palette = LocalNeiroPalette.current
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val shimmerX by transition.animateFloat(
+        initialValue = -600f, targetValue = 1400f, label = "shimmerX",
+        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart)
+    )
+    val brush = Brush.linearGradient(
+        colors = listOf(NieroSurfaceHigh, palette.surface.copy(alpha = 0.7f), NieroSurfaceHigh),
+        start = Offset(shimmerX, 0f), end = Offset(shimmerX + 400f, 200f)
+    )
+
+    Column(modifier = Modifier.padding(bottom = 28.dp)) {
+        Text(title, color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 28.dp, bottom = 12.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            items(6) {
+                Column(modifier = Modifier.width(170.dp)) {
+                    Box(Modifier.size(170.dp).clip(RoundedCornerShape(10.dp)).background(brush))
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.fillMaxWidth(0.8f).height(13.dp).clip(RoundedCornerShape(4.dp)).background(brush))
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.fillMaxWidth(0.5f).height(11.dp).clip(RoundedCornerShape(4.dp)).background(brush))
+                }
+            }
+        }
     }
 }

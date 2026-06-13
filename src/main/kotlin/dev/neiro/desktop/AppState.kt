@@ -3,6 +3,7 @@ package dev.neiro.desktop
 import dev.neiro.desktop.data.api.SubsonicClient
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.player.DesktopPlayer
+import dev.neiro.desktop.ui.theme.NeiroPalette
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -12,6 +13,12 @@ object AppState {
     val client: StateFlow<SubsonicClient?> = _client
 
     val player = DesktopPlayer()
+
+    /**
+     * Palette pushed by detail screens (Album/Artist).
+     * Null means "use the playing-song palette".
+     */
+    val viewingPalette = MutableStateFlow<NeiroPalette?>(null)
 
     fun initClient() {
         val p = DesktopPreferences.prefs.value

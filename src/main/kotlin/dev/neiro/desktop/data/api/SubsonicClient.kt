@@ -89,7 +89,7 @@ class SubsonicClient(
         get("getPlaylist", mapOf("id" to id)).playlist
     }.getOrNull()
 
-    fun streamUrl(songId: String, maxBitRate: Int = 0): String {
+    fun streamUrl(songId: String, maxBitRate: Int = 0, format: String? = null): String {
         val salt = "desktopstream"
         val token = md5(password + salt)
         val base = "${serverUrl.trimEnd('/')}/rest/stream"
@@ -100,6 +100,7 @@ class SubsonicClient(
             append("&s=").append(salt)
             append("&v=1.16.1&c=neiro-desktop&f=json")
             if (maxBitRate > 0) append("&maxBitRate=").append(maxBitRate)
+            if (!format.isNullOrBlank() && format != "original") append("&format=").append(format)
         }
         return base + params
     }

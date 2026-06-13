@@ -20,7 +20,8 @@ import kotlin.random.Random
 data class QrSyncPayload(
     val serverUrl: String,
     val username: String,
-    val password: String
+    val password: String,
+    val homeSectionsJson: String = ""
 )
 
 /** State pushed to the UI once the mobile sends credentials. */
@@ -65,6 +66,13 @@ class QrSyncServer {
                         return@post
                     }
                     call.respond(io.ktor.http.HttpStatusCode.OK, "ok")
+                    // Persist sections JSON so desktop HomeScreen picks it up immediately
+                    if (payload.homeSectionsJson.isNotBlank()) {
+                        val existing = dev.neiro.desktop.data.prefs.DesktopPreferences.prefs.value
+                        dev.neiro.desktop.data.prefs.DesktopPreferences.save(
+                            existing.copy(homeSectionsJson = payload.homeSectionsJson)
+                        )
+                    }
                     _state.value = SyncState.Received(payload)
                     stop()
                 }
@@ -78,10 +86,25 @@ class QrSyncServer {
     }
 
     private fun localIp(): String = runCatching {
-        NetworkInterface.getNetworkInterfaces().toList()
+        val virtualPrefixes = listOf(
+            "waydroid", "docker", "virbr", "veth", "br-",
+            "vmnet", "vboxnet", "tun", "tap", "tailscale", "wg"
+        )
+        val candidates = NetworkInterface.getNetworkInterfaces().toList()
+            .filter { iface ->
+                iface.isUp && !iface.isLoopback && !iface.isVirtual &&
+                    virtualPrefixes.none { iface.name.startsWith(it) }
+            }
             .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }
-            ?.hostAddress
+            .filterIsInstance<java.net.Inet4Address>()
+            .filter { !it.isLoopbackAddress }
+            .map { it.hostAddress ?: "" }
+            .filter { it.isNotBlank() }
+
+        // Prefer typical LAN ranges: 192.168.x.x > 10.x.x.x > anything else
+        candidates.firstOrNull { it.startsWith("192.168.") }
+            ?: candidates.firstOrNull { it.startsWith("10.") }
+            ?: candidates.firstOrNull()
             ?: InetAddress.getLocalHost().hostAddress
     }.getOrElse { "127.0.0.1" }
 }

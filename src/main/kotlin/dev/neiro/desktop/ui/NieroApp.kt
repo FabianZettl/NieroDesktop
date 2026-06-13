@@ -1,27 +1,33 @@
 package dev.neiro.desktop.ui
 
-import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.prefs.DesktopPreferences
+import dev.neiro.desktop.ui.album.AlbumScreen
+import dev.neiro.desktop.ui.artist.ArtistScreen
 import dev.neiro.desktop.ui.home.HomeScreen
-import dev.neiro.desktop.ui.library.LibraryScreen
+import dev.neiro.desktop.ui.library.AlbumsScreen
+import dev.neiro.desktop.ui.library.ArtistsScreen
+import dev.neiro.desktop.ui.library.PlaylistsScreen
 import dev.neiro.desktop.ui.player.MiniPlayer
+import dev.neiro.desktop.ui.player.NowPlayingScreen
 import dev.neiro.desktop.ui.search.SearchScreen
 import dev.neiro.desktop.ui.settings.SettingsScreen
 import dev.neiro.desktop.ui.setup.SetupScreen
+import dev.neiro.desktop.ui.sync.DeviceSyncScreen
 import dev.neiro.desktop.ui.components.SideNav
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-
-enum class NavDest { Home, Library, Search, Settings }
+import dev.neiro.desktop.ui.theme.NeiroPalette
+import dev.neiro.desktop.ui.theme.NieroDesktopTheme
+import dev.neiro.desktop.ui.theme.defaultPalette
+import dev.neiro.desktop.ui.theme.extractPalette
 
 @Composable
 fun NieroApp() {
     val prefs by DesktopPreferences.prefs.collectAsState()
-    val palette = LocalNeiroPalette.current
 
     LaunchedEffect(prefs.serverUrl, prefs.username) {
         if (prefs.serverUrl.isNotBlank() && prefs.username.isNotBlank()) {
@@ -34,28 +40,79 @@ fun NieroApp() {
         return
     }
 
-    var currentDest by remember { mutableStateOf(NavDest.Home) }
+    val isDark = prefs.isDarkMode
+    val playerState by AppState.player.state.collectAsState()
+    val client by AppState.client.collectAsState()
+    val viewingPalette by AppState.viewingPalette.collectAsState()
 
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.background)
-    ) {
-        SideNav(
-            current = currentDest,
-            onNavigate = { currentDest = it }
-        )
+    // Palette from the currently playing song
+    var playingPalette by remember { mutableStateOf(defaultPalette(isDark)) }
+    LaunchedEffect(playerState.currentSong?.coverArt, isDark) {
+        val url = playerState.currentSong?.coverArt?.let { client?.coverArtUrl(it) }
+        playingPalette = if (url != null) extractPalette(url) else defaultPalette(isDark)
+    }
 
-        Column(modifier = Modifier.weight(1f)) {
-            Box(modifier = Modifier.weight(1f)) {
-                when (currentDest) {
-                    NavDest.Home     -> HomeScreen()
-                    NavDest.Library  -> LibraryScreen()
-                    NavDest.Search   -> SearchScreen()
-                    NavDest.Settings -> SettingsScreen(onDone = { AppState.initClient() })
+    // Prefer the viewing palette (album/artist screen) over the playing palette
+    val activePalette: NeiroPalette = viewingPalette ?: playingPalette
+
+    // In light mode, keep background/surface from the light defaults but keep accent
+    val finalPalette = if (isDark) activePalette else activePalette.copy(
+        background    = defaultPalette(false).background,
+        surface       = defaultPalette(false).surface,
+        textPrimary   = defaultPalette(false).textPrimary,
+        textSecondary = defaultPalette(false).textSecondary
+    )
+
+    NieroDesktopTheme(palette = finalPalette, isDark = isDark) {
+        val currentPalette = LocalNeiroPalette.current
+        val current = NavigationState.current
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(currentPalette.background)
+        ) {
+            SideNav(
+                activeTab = NavigationState.activeTab,
+                canGoBack = NavigationState.canGoBack,
+                onNavigate = { NavigationState.navigate(it) },
+                onBack = { NavigationState.back() }
+            )
+
+            Column(modifier = Modifier.weight(1f)) {
+                Box(modifier = Modifier.weight(1f)) {
+                    when (val s = current) {
+                        is Screen.Home -> HomeScreen(
+                            onAlbumClick  = { NavigationState.navigate(Screen.Album(it.id, it.name)) },
+                            onArtistClick = { NavigationState.navigate(Screen.Artist(it.id, it.name)) }
+                        )
+                        is Screen.Albums -> AlbumsScreen(
+                            onAlbumClick = { NavigationState.navigate(Screen.Album(it.id, it.name)) }
+                        )
+                        is Screen.AllArtists -> ArtistsScreen(
+                            onArtistClick = { NavigationState.navigate(Screen.Artist(it.id, it.name)) }
+                        )
+                        is Screen.Playlists -> PlaylistsScreen()
+                        is Screen.Search -> SearchScreen(
+                            onAlbumClick = { NavigationState.navigate(Screen.Album(it.id, it.name)) }
+                        )
+                        is Screen.Settings -> SettingsScreen(onDone = { AppState.initClient() })
+                        is Screen.DeviceSync -> DeviceSyncScreen()
+                        is Screen.Album -> AlbumScreen(
+                            albumId = s.albumId,
+                            onArtistClick = { id, name -> NavigationState.navigate(Screen.Artist(id, name)) },
+                            onBack = { NavigationState.back() }
+                        )
+                        is Screen.Artist -> ArtistScreen(
+                            artistId = s.artistId,
+                            onAlbumClick = { NavigationState.navigate(Screen.Album(it.id, it.name)) },
+                            onBack = { NavigationState.back() }
+                        )
+                        is Screen.NowPlaying -> NowPlayingScreen(onBack = { NavigationState.back() })
+                    }
                 }
+                MiniPlayer()
             }
-            MiniPlayer()
         }
     }
 }

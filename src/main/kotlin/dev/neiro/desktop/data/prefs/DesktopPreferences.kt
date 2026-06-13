@@ -14,7 +14,17 @@ data class DesktopPrefs(
     val streamingBitrate: Int = 0,
     val lastFmUsername: String = "",
     val lastFmSessionKey: String = "",
-    val homeSectionsJson: String = ""
+    val homeSectionsJson: String = "",
+    val lastFmPeriod: String = "1month",
+    val isDarkMode: Boolean = true,
+    // Device sync
+    val devicePath: String = "",
+    val deviceFolderTemplate: String = "{artist}/{album}/{track:02d} - {title}",
+    val deviceConvertFormat: String = "mp3",       // "original", "mp3", "ogg", "opus"
+    val deviceConvertBitrate: Int = 192,            // kbps (when format != original)
+    val deviceConvertOnlyLossless: Boolean = true,  // only transcode lossless source files
+    val deviceSyncPlaylists: Boolean = true,
+    val deviceCoverArt: String = "folder"           // "folder" → folder.jpg, "none"
 )
 
 object DesktopPreferences {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
@@ -14,20 +15,30 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NieroDivider
 import dev.neiro.desktop.ui.theme.NieroSurface
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(onDone: () -> Unit) {
     val palette = LocalNeiroPalette.current
     val saved = DesktopPreferences.prefs.collectAsState().value
+    val scope = rememberCoroutineScope()
 
     var serverUrl by remember { mutableStateOf(saved.serverUrl) }
     var username by remember { mutableStateOf(saved.username) }
     var password by remember { mutableStateOf(saved.password) }
     var showPass by remember { mutableStateOf(false) }
+
+    // Last.fm — web auth flow
+    var lfmSessionKey by remember { mutableStateOf(saved.lastFmSessionKey) }
+    var lfmUsername by remember { mutableStateOf(saved.lastFmUsername) }
+    var lfmToken by remember { mutableStateOf<String?>(null) }  // pending token
+    var lfmConnecting by remember { mutableStateOf(false) }
+    var lfmError by remember { mutableStateOf<String?>(null) }
     var lastFmUser by remember { mutableStateOf(saved.lastFmUsername) }
     var bitrateIdx by remember { mutableStateOf(
         listOf(0, 128, 192, 256, 320).indexOf(saved.streamingBitrate).coerceAtLeast(0)
@@ -77,8 +88,139 @@ fun SettingsScreen(onDone: () -> Unit) {
 
         Spacer(Modifier.height(20.dp))
 
+        SettingsGroup("Appearance") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Dark Mode", color = palette.textPrimary, fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium)
+                    Text("Use dark background", color = palette.textSecondary, fontSize = 12.sp)
+                }
+                Switch(
+                    checked = saved.isDarkMode,
+                    onCheckedChange = {
+                        DesktopPreferences.save(DesktopPreferences.prefs.value.copy(isDarkMode = it))
+                    },
+                    colors = SwitchDefaults.colors(checkedThumbColor = palette.accent,
+                        checkedTrackColor = palette.accent.copy(alpha = 0.4f))
+                )
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+
         SettingsGroup("Last.fm") {
-            SettingsField("Last.fm Username", lastFmUser, { lastFmUser = it })
+            when {
+                lfmSessionKey.isNotBlank() -> {
+                    // Connected state
+                    Row(Modifier.fillMaxWidth(),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Connected as $lfmUsername",
+                                color = palette.textPrimary, fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium)
+                            Text("Session active", color = palette.accent, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = {
+                            lfmSessionKey = ""; lfmUsername = ""; lfmToken = null
+                            DesktopPreferences.save(
+                                DesktopPreferences.prefs.value.copy(lastFmUsername = "", lastFmSessionKey = "")
+                            )
+                        }) { Text("Disconnect", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+
+                lfmToken != null -> {
+                    // Step 2: user needs to authorize in browser, then come back
+                    Text(
+                        "A browser window has opened. Log in to Last.fm and authorize Neiro, then click the button below.",
+                        color = palette.textSecondary, fontSize = 13.sp
+                    )
+                    if (lfmError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(lfmError!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    lfmConnecting = true; lfmError = null
+                                    val client = LastFmClient()
+                                    val result = client.getSession(lfmToken!!)
+                                    client.close()
+                                    if (result != null) {
+                                        lfmUsername = result.first
+                                        lfmSessionKey = result.second
+                                        lfmToken = null
+                                        DesktopPreferences.save(
+                                            DesktopPreferences.prefs.value.copy(
+                                                lastFmUsername = result.first,
+                                                lastFmSessionKey = result.second
+                                            )
+                                        )
+                                    } else {
+                                        lfmError = "Not authorized yet — authorize on Last.fm first, then try again"
+                                    }
+                                    lfmConnecting = false
+                                }
+                            },
+                            enabled = !lfmConnecting,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (lfmConnecting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.textPrimary)
+                            else Text("I've authorized — connect", color = palette.textPrimary)
+                        }
+                        OutlinedButton(onClick = { lfmToken = null; lfmError = null }) {
+                            Text("Cancel")
+                        }
+                    }
+                }
+
+                else -> {
+                    // Step 1: start auth
+                    Text(
+                        "Connect your Last.fm account to see play counts, top tracks, and loved songs.",
+                        color = palette.textSecondary, fontSize = 13.sp
+                    )
+                    if (lfmError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(lfmError!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                lfmConnecting = true; lfmError = null
+                                val client = LastFmClient()
+                                val token = client.getAuthToken()
+                                client.close()
+                                if (token != null) {
+                                    lfmToken = token
+                                    val url = LastFmClient().authUrl(token)
+                                    runCatching {
+                                        java.awt.Desktop.getDesktop().browse(java.net.URI(url))
+                                    }.onFailure {
+                                        lfmError = "Could not open browser. Visit: $url"
+                                    }
+                                } else {
+                                    lfmError = "Could not reach Last.fm — check your internet connection"
+                                }
+                                lfmConnecting = false
+                            }
+                        },
+                        enabled = !lfmConnecting,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                    ) {
+                        if (lfmConnecting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.textPrimary)
+                        else Text("Connect Last.fm", color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
 
         Spacer(Modifier.height(28.dp))
@@ -90,8 +232,7 @@ fun SettingsScreen(onDone: () -> Unit) {
                         serverUrl = serverUrl.trim(),
                         username = username.trim(),
                         password = password,
-                        streamingBitrate = bitrateValues[bitrateIdx],
-                        lastFmUsername = lastFmUser.trim()
+                        streamingBitrate = bitrateValues[bitrateIdx]
                     )
                 )
                 onDone()
@@ -100,6 +241,19 @@ fun SettingsScreen(onDone: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
         ) {
             Text("Save", fontWeight = FontWeight.SemiBold)
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        OutlinedButton(
+            onClick = {
+                DesktopPreferences.save(dev.neiro.desktop.data.prefs.DesktopPrefs())
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+        ) {
+            Text("Disconnect & Re-Sync", fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -114,7 +268,7 @@ private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> 
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(NieroSurface)
+                .background(palette.surface)
                 .padding(16.dp),
             content = content
         )
@@ -146,7 +300,7 @@ private fun SettingsField(
         modifier = Modifier.fillMaxWidth(),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = palette.accent,
-            unfocusedBorderColor = NieroDivider,
+            unfocusedBorderColor = palette.textSecondary.copy(alpha = 0.3f),
             focusedTextColor = palette.textPrimary,
             unfocusedTextColor = palette.textPrimary,
             cursorColor = palette.accent

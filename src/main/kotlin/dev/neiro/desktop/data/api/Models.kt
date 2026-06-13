@@ -17,7 +17,8 @@ data class SongDto(
     val duration: Int = 0,
     val track: Int? = null,
     val year: Int? = null,
-    val bitRate: Int? = null
+    val bitRate: Int? = null,
+    val suffix: String = ""
 )
 
 @Serializable

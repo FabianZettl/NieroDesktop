@@ -2,5 +2,7 @@
 build/
 *.class
 *.jar
+*.bin
 .idea/
 local.properties
+.kotlin/

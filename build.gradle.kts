@@ -59,6 +59,9 @@ dependencies {
 
     // ZXing QR scan (for decoding if needed)
     implementation("com.google.zxing:core:3.5.3")
+
+    // Haze — liquid glass blur (Compose Multiplatform)
+    implementation("dev.chrisbanes.haze:haze:1.5.1")
 }
 
 compose.desktop {

@@ -25,7 +25,7 @@ import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
 import kotlinx.coroutines.launch
 
 @Composable
-fun LibraryScreen() {
+fun LibraryScreen(onAlbumClick: (AlbumDto) -> Unit = {}) {
     val palette = LocalNeiroPalette.current
     val client by AppState.client.collectAsState()
     val scope = rememberCoroutineScope()
@@ -76,11 +76,7 @@ fun LibraryScreen() {
         ) {
             items(albums) { album ->
                 AlbumGridItem(album = album, coverUrl = album.coverArt?.let { client?.coverArtUrl(it) }) {
-                    scope.launch {
-                        val full = client?.getAlbum(album.id)
-                        val songs = full?.song ?: return@launch
-                        AppState.player.playQueue(songs, 0)
-                    }
+                    onAlbumClick(album)
                 }
             }
             // Load more sentinel

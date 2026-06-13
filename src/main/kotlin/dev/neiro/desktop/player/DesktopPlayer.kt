@@ -3,6 +3,8 @@ package dev.neiro.desktop.player
 import dev.neiro.desktop.data.api.SongDto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import uk.co.caprica.vlcj.player.base.MediaPlayer
+import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 import uk.co.caprica.vlcj.player.component.AudioPlayerComponent
 
 data class PlayerState(
@@ -12,7 +14,9 @@ data class PlayerState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val volume: Int = 80
+    val volume: Int = 80,
+    val isShuffled: Boolean = false,
+    val repeatMode: Int = 0  // 0=off, 1=one, 2=all
 )
 
 class DesktopPlayer {
@@ -23,6 +27,51 @@ class DesktopPlayer {
     private val vlcPlayer: AudioPlayerComponent? = runCatching {
         AudioPlayerComponent()
     }.getOrNull()
+
+    init {
+        vlcPlayer?.mediaPlayer()?.events()?.addMediaPlayerEventListener(
+            object : MediaPlayerEventAdapter() {
+                override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) {
+                    _state.value = _state.value.copy(positionMs = newTime)
+                }
+                override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) {
+                    if (newLength > 0) _state.value = _state.value.copy(durationMs = newLength)
+                }
+                override fun playing(mediaPlayer: MediaPlayer) {
+                    _state.value = _state.value.copy(isPlaying = true)
+                }
+                override fun paused(mediaPlayer: MediaPlayer) {
+                    _state.value = _state.value.copy(isPlaying = false)
+                }
+                override fun stopped(mediaPlayer: MediaPlayer) {
+                    _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
+                }
+                override fun finished(mediaPlayer: MediaPlayer) {
+                    val s = _state.value
+                    when {
+                        s.repeatMode == 1 -> {
+                            // Repeat one — restart current
+                            _state.value = s.copy(positionMs = 0L)
+                            playCurrentTrack()
+                        }
+                        s.queueIndex + 1 < s.queue.size -> {
+                            val next = s.queueIndex + 1
+                            _state.value = s.copy(queueIndex = next, currentSong = s.queue[next], positionMs = 0L)
+                            playCurrentTrack()
+                        }
+                        s.repeatMode == 2 && s.queue.isNotEmpty() -> {
+                            // Repeat all — wrap to start
+                            _state.value = s.copy(queueIndex = 0, currentSong = s.queue[0], positionMs = 0L)
+                            playCurrentTrack()
+                        }
+                        else -> {
+                            _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
+                        }
+                    }
+                }
+            }
+        )
+    }
 
     fun setStreamUrlProvider(provider: (songId: String) -> String) {
         streamUrlProvider = provider
@@ -35,7 +84,9 @@ class DesktopPlayer {
             queue = songs,
             queueIndex = idx,
             currentSong = songs[idx],
-            isPlaying = true
+            isPlaying = true,
+            positionMs = 0L,
+            durationMs = 0L
         )
         playCurrentTrack()
     }
@@ -44,7 +95,7 @@ class DesktopPlayer {
         val s = _state.value
         if (s.queueIndex + 1 < s.queue.size) {
             val next = s.queueIndex + 1
-            _state.value = s.copy(queueIndex = next, currentSong = s.queue[next])
+            _state.value = s.copy(queueIndex = next, currentSong = s.queue[next], positionMs = 0L, durationMs = 0L)
             playCurrentTrack()
         }
     }
@@ -57,7 +108,7 @@ class DesktopPlayer {
         }
         if (s.queueIndex > 0) {
             val prev = s.queueIndex - 1
-            _state.value = s.copy(queueIndex = prev, currentSong = s.queue[prev])
+            _state.value = s.copy(queueIndex = prev, currentSong = s.queue[prev], positionMs = 0L, durationMs = 0L)
             playCurrentTrack()
         }
     }
@@ -84,6 +135,15 @@ class DesktopPlayer {
         val song = _state.value.currentSong ?: return
         val url = streamUrlProvider?.invoke(song.id) ?: return
         vlcPlayer?.mediaPlayer()?.media()?.play(url)
+    }
+
+    fun toggleShuffle() {
+        _state.value = _state.value.copy(isShuffled = !_state.value.isShuffled)
+    }
+
+    fun cycleRepeat() {
+        val next = (_state.value.repeatMode + 1) % 3
+        _state.value = _state.value.copy(repeatMode = next)
     }
 
     fun release() = vlcPlayer?.release()
