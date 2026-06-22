@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +27,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.AlbumDto
+import dev.neiro.desktop.ui.NavigationState
+import dev.neiro.desktop.ui.Screen
 import dev.neiro.desktop.data.api.ArtistIndexEntry
 import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.api.PlaylistDto
@@ -105,13 +109,28 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
-            Text(
-                "Home",
-                color = palette.textPrimary,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 28.dp, top = 28.dp, bottom = 8.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 28.dp, end = 16.dp, top = 28.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Home",
+                    color = palette.textPrimary,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { NavigationState.navigate(Screen.ManageSections) }) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Anpassen",
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
 
         sections.forEach { section ->

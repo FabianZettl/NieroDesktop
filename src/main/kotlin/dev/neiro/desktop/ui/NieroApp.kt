@@ -9,6 +9,7 @@ import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.album.AlbumScreen
 import dev.neiro.desktop.ui.artist.ArtistScreen
 import dev.neiro.desktop.ui.home.HomeScreen
+import dev.neiro.desktop.ui.home.ManageSectionsScreen
 import dev.neiro.desktop.ui.library.AlbumsScreen
 import dev.neiro.desktop.ui.library.ArtistsScreen
 import dev.neiro.desktop.ui.library.GenresScreen
@@ -122,6 +123,7 @@ fun NieroApp() {
                             onBack = { NavigationState.back() }
                         )
                         is Screen.NowPlaying -> NowPlayingScreen(onBack = { NavigationState.back() })
+                        is Screen.ManageSections -> ManageSectionsScreen(onBack = { NavigationState.back() })
                         is Screen.PlaylistDetail -> PlaylistDetailScreen(
                             playlistId = s.playlistId,
                             onBack = { NavigationState.back() }

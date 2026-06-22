@@ -20,6 +20,7 @@ sealed class Screen {
     data class Genre(val name: String) : Screen()
     data class PlaylistDetail(val playlistId: String, val playlistName: String = "") : Screen()
     data object NowPlaying : Screen()
+    data object ManageSections : Screen()
 }
 
 object NavigationState {
