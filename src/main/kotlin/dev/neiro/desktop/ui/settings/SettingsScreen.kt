@@ -1,5 +1,6 @@
 package dev.neiro.desktop.ui.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -22,6 +24,7 @@ import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NieroDivider
 import dev.neiro.desktop.ui.theme.NieroSurface
+import dev.neiro.desktop.util.generateQrBitmap
 import kotlinx.coroutines.launch
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -195,6 +198,84 @@ fun SettingsScreen(onDone: () -> Unit) {
                             color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
+                Spacer(Modifier.height(16.dp))
+
+                // ── QR Code — startet QrSyncServer für einmalige Kopplung ─────
+                var syncServer by remember { mutableStateOf<dev.neiro.desktop.util.QrSyncServer?>(null) }
+                var syncQrContent by remember { mutableStateOf<String?>(null) }
+                var syncSuccess by remember { mutableStateOf(false) }
+
+                // Observe sync state
+                val syncState by (syncServer?.state ?: kotlinx.coroutines.flow.MutableStateFlow(dev.neiro.desktop.util.SyncState.Idle)).collectAsState()
+                LaunchedEffect(syncState) {
+                    if (syncState is dev.neiro.desktop.util.SyncState.Received) {
+                        syncSuccess = true
+                        syncServer?.stop()
+                        syncServer = null
+                        syncQrContent = null
+                    }
+                }
+                DisposableEffect(Unit) {
+                    onDispose { syncServer?.stop() }
+                }
+
+                if (syncSuccess) {
+                    Text("Gerät erfolgreich verbunden!", color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = { syncSuccess = false }) {
+                        Text("Erneut koppeln", color = palette.textSecondary, fontSize = 12.sp)
+                    }
+                } else if (syncQrContent != null) {
+                    Text(
+                        "QR-Code in der Neiro-App scannen",
+                        color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        "Einstellungen → Mit Desktop verbinden → QR scannen",
+                        color = palette.textSecondary, fontSize = 11.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    val qrBitmap = remember(syncQrContent) {
+                        runCatching { generateQrBitmap(syncQrContent!!, size = 200) }.getOrNull()
+                    }
+                    if (qrBitmap != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .padding(12.dp)
+                        ) {
+                            Image(
+                                bitmap = qrBitmap,
+                                contentDescription = "Neiro Connect QR Code",
+                                modifier = Modifier.size(200.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = {
+                        syncServer?.stop(); syncServer = null; syncQrContent = null
+                    }) { Text("Abbrechen", color = palette.textSecondary, fontSize = 12.sp) }
+                } else {
+                    Button(
+                        onClick = {
+                            val srv = dev.neiro.desktop.util.QrSyncServer()
+                            srv.start()
+                            syncServer = srv
+                            syncQrContent = srv.qrContent()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Android-Gerät koppeln")
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Öffnet QR-Code zum Scannen in der Neiro-App",
+                        color = palette.textSecondary, fontSize = 11.sp
+                    )
+                }
+
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -209,14 +290,14 @@ fun SettingsScreen(onDone: () -> Unit) {
                                 .background(if (connectedClients > 0) palette.accent else palette.textSecondary.copy(alpha = 0.4f))
                         )
                         Text(
-                            if (connectedClients == 0) "No devices connected"
-                            else "$connectedClients device${if (connectedClients == 1) "" else "s"} connected",
+                            if (connectedClients == 0) "Kein Gerät verbunden"
+                            else "$connectedClients Gerät${if (connectedClients == 1) "" else "e"} verbunden",
                             color = palette.textPrimary, fontSize = 13.sp
                         )
                     }
                     TextButton(onClick = {
                         scope.launch { AppState.restartConnect(scope) }
-                    }) { Text("Restart", color = palette.accent, fontSize = 12.sp) }
+                    }) { Text("Neustart", color = palette.accent, fontSize = 12.sp) }
                 }
             }
         }
