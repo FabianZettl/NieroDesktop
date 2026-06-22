@@ -43,6 +43,7 @@ dependencies {
     implementation("io.ktor:ktor-server-core:3.0.3")
     implementation("io.ktor:ktor-server-cio:3.0.3")
     implementation("io.ktor:ktor-server-content-negotiation:3.0.3")
+    implementation("io.ktor:ktor-server-websockets:3.0.3")
 
     // Image loading
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")

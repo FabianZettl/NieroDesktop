@@ -11,12 +11,14 @@ import kotlinx.coroutines.MainScope
 fun main() = application {
     val scope = MainScope()
     Scrobbler.start(scope)
+    AppState.initConnect(scope)
 
     val windowState = rememberWindowState(width = 1280.dp, height = 800.dp)
 
     Window(
         onCloseRequest = {
             Scrobbler.stop()
+            dev.neiro.desktop.connect.NieroConnectServer.stop()
             AppState.player.release()
             exitApplication()
         },

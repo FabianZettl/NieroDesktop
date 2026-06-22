@@ -46,7 +46,19 @@ class QrSyncServer {
 
     private var server: EmbeddedServer<*, *>? = null
 
-    fun qrContent(): String = "neiro-sync://sync?host=${localIp()}&port=$port&token=$token"
+    fun qrContent(): String {
+        val prefs = dev.neiro.desktop.data.prefs.DesktopPreferences.prefs.value
+        val connectToken = dev.neiro.desktop.data.prefs.DesktopPreferences.ensureConnectToken()
+        return buildString {
+            append("neiro-sync://sync")
+            append("?host=${localIp()}")
+            append("&port=$port")
+            append("&token=$token")
+            // Embed Neiro Connect address so mobile auto-configures on first QR scan
+            append("&connectPort=${prefs.connectPort}")
+            append("&connectToken=$connectToken")
+        }
+    }
 
     fun start() {
         _state.value = SyncState.Waiting

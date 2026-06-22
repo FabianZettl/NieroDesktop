@@ -1,9 +1,11 @@
 package dev.neiro.desktop
 
+import dev.neiro.desktop.connect.NieroConnectServer
 import dev.neiro.desktop.data.api.SubsonicClient
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.player.DesktopPlayer
 import dev.neiro.desktop.ui.theme.NeiroPalette
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -19,6 +21,14 @@ object AppState {
      * Null means "use the playing-song palette".
      */
     val viewingPalette = MutableStateFlow<NeiroPalette?>(null)
+
+    /** Call once from Main with the app-level scope. */
+    fun initConnect(scope: CoroutineScope) {
+        DesktopPreferences.ensureConnectToken()
+        NieroConnectServer.start(scope)
+    }
+
+    fun restartConnect(scope: CoroutineScope) = NieroConnectServer.restart(scope)
 
     fun initClient() {
         val p = DesktopPreferences.prefs.value

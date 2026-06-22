@@ -98,7 +98,7 @@ object DeviceSyncEngine {
                 _progress.value = SyncProgress.Syncing(
                     done = synced + skipped + errors,
                     total = total,
-                    currentTrack = "${song.artist ?: ""} — ${song.title}",
+                    currentTrack = "${song.albumArtist ?: song.artist ?: ""} — ${song.title}",
                     synced = synced,
                     skipped = skipped,
                     errors = errors
@@ -191,6 +191,7 @@ object DeviceSyncEngine {
     }
 
     private fun buildRelativePath(song: SongDto, template: String, ext: String): String {
+        val albumArtist = sanitizeName(song.albumArtist ?: song.artist ?: "Unknown Artist")
         val artist = sanitizeName(song.artist ?: "Unknown Artist")
         val album  = sanitizeName(song.album  ?: "Unknown Album")
         val title  = sanitizeName(song.title)
@@ -198,6 +199,7 @@ object DeviceSyncEngine {
         val year   = song.year?.toString() ?: ""
 
         var path = template
+            .replace("{albumArtist}", albumArtist)
             .replace("{artist}", artist)
             .replace("{album}",  album)
             .replace("{title}",  title)

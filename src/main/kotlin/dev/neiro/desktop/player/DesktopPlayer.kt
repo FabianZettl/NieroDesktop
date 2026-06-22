@@ -47,27 +47,31 @@ class DesktopPlayer {
                     _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
                 }
                 override fun finished(mediaPlayer: MediaPlayer) {
-                    val s = _state.value
-                    when {
-                        s.repeatMode == 1 -> {
-                            // Repeat one — restart current
-                            _state.value = s.copy(positionMs = 0L)
-                            playCurrentTrack()
+                    // Must dispatch off the VLC event thread — calling media().play()
+                    // from within a VLC event callback causes a native deadlock.
+                    Thread {
+                        val s = _state.value
+                        when {
+                            s.repeatMode == 1 -> {
+                                // Repeat one — restart current
+                                _state.value = s.copy(positionMs = 0L)
+                                playCurrentTrack()
+                            }
+                            s.queueIndex + 1 < s.queue.size -> {
+                                val next = s.queueIndex + 1
+                                _state.value = s.copy(queueIndex = next, currentSong = s.queue[next], positionMs = 0L)
+                                playCurrentTrack()
+                            }
+                            s.repeatMode == 2 && s.queue.isNotEmpty() -> {
+                                // Repeat all — wrap to start
+                                _state.value = s.copy(queueIndex = 0, currentSong = s.queue[0], positionMs = 0L)
+                                playCurrentTrack()
+                            }
+                            else -> {
+                                _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
+                            }
                         }
-                        s.queueIndex + 1 < s.queue.size -> {
-                            val next = s.queueIndex + 1
-                            _state.value = s.copy(queueIndex = next, currentSong = s.queue[next], positionMs = 0L)
-                            playCurrentTrack()
-                        }
-                        s.repeatMode == 2 && s.queue.isNotEmpty() -> {
-                            // Repeat all — wrap to start
-                            _state.value = s.copy(queueIndex = 0, currentSong = s.queue[0], positionMs = 0L)
-                            playCurrentTrack()
-                        }
-                        else -> {
-                            _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
-                        }
-                    }
+                    }.start()
                 }
             }
         )

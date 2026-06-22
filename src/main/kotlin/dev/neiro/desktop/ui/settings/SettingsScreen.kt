@@ -15,12 +15,16 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.neiro.desktop.AppState
+import dev.neiro.desktop.connect.NieroConnectServer
 import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NieroDivider
 import dev.neiro.desktop.ui.theme.NieroSurface
 import kotlinx.coroutines.launch
+import java.net.Inet4Address
+import java.net.NetworkInterface
 
 @Composable
 fun SettingsScreen(onDone: () -> Unit) {
@@ -45,6 +49,30 @@ fun SettingsScreen(onDone: () -> Unit) {
     ) }
     val bitrateOptions = listOf("Original", "320 kbps", "256 kbps", "192 kbps", "128 kbps")
     val bitrateValues = listOf(0, 320, 256, 192, 128)
+
+    // Neiro Connect
+    var connectEnabled by remember { mutableStateOf(saved.connectEnabled) }
+    var connectPort by remember { mutableStateOf(saved.connectPort.toString()) }
+    val connectedClients by NieroConnectServer.connectedClients.collectAsState()
+    val connectToken = remember { DesktopPreferences.ensureConnectToken() }
+    val localIp = remember {
+        runCatching {
+            val virtual = listOf("waydroid", "docker", "virbr", "veth", "br-", "vmnet", "vboxnet", "tun", "tap", "tailscale", "wg")
+            NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback && !it.isVirtual && virtual.none { p -> it.name.startsWith(p) } }
+                .flatMap { it.inetAddresses.toList() }
+                .filterIsInstance<Inet4Address>()
+                .filter { !it.isLoopbackAddress }
+                .map { it.hostAddress ?: "" }
+                .filter { it.isNotBlank() }
+                .let { list ->
+                    list.firstOrNull { it.startsWith("192.168.") }
+                        ?: list.firstOrNull { it.startsWith("10.") }
+                        ?: list.firstOrNull()
+                        ?: "127.0.0.1"
+                }
+        }.getOrElse { "127.0.0.1" }
+    }
 
     Column(
         modifier = Modifier
@@ -106,6 +134,90 @@ fun SettingsScreen(onDone: () -> Unit) {
                     colors = SwitchDefaults.colors(checkedThumbColor = palette.accent,
                         checkedTrackColor = palette.accent.copy(alpha = 0.4f))
                 )
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+
+        SettingsGroup("Neiro Connect") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Enable Neiro Connect", color = palette.textPrimary, fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium)
+                    Text(
+                        if (connectEnabled) "Mobile remote control active"
+                        else "Control desktop playback from mobile",
+                        color = palette.textSecondary, fontSize = 12.sp
+                    )
+                }
+                Switch(
+                    checked = connectEnabled,
+                    onCheckedChange = { connectEnabled = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = palette.accent,
+                        checkedTrackColor = palette.accent.copy(alpha = 0.4f)
+                    )
+                )
+            }
+
+            if (connectEnabled) {
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = connectPort,
+                    onValueChange = { if (it.all(Char::isDigit) && it.length <= 5) connectPort = it },
+                    label = { Text("Port", color = palette.textSecondary, fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.textSecondary.copy(alpha = 0.3f),
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        cursorColor = palette.accent
+                    )
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text("Local IP", color = palette.textSecondary, fontSize = 11.sp)
+                        Text("$localIp:${connectPort.ifBlank { "7373" }}",
+                            color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Token", color = palette.textSecondary, fontSize = 11.sp)
+                        Text(connectToken.take(8) + "…",
+                            color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(if (connectedClients > 0) palette.accent else palette.textSecondary.copy(alpha = 0.4f))
+                        )
+                        Text(
+                            if (connectedClients == 0) "No devices connected"
+                            else "$connectedClients device${if (connectedClients == 1) "" else "s"} connected",
+                            color = palette.textPrimary, fontSize = 13.sp
+                        )
+                    }
+                    TextButton(onClick = {
+                        scope.launch { AppState.restartConnect(scope) }
+                    }) { Text("Restart", color = palette.accent, fontSize = 12.sp) }
+                }
             }
         }
 
@@ -227,14 +339,18 @@ fun SettingsScreen(onDone: () -> Unit) {
 
         Button(
             onClick = {
+                val port = connectPort.toIntOrNull()?.coerceIn(1024, 65535) ?: 7373
                 DesktopPreferences.save(
                     DesktopPreferences.prefs.value.copy(
                         serverUrl = serverUrl.trim(),
                         username = username.trim(),
                         password = password,
-                        streamingBitrate = bitrateValues[bitrateIdx]
+                        streamingBitrate = bitrateValues[bitrateIdx],
+                        connectEnabled = connectEnabled,
+                        connectPort = port
                     )
                 )
+                AppState.restartConnect(scope)
                 onDone()
             },
             modifier = Modifier.fillMaxWidth(),

@@ -1,4 +1,4 @@
-rootProject.name = "NieroDesktop"
+rootProject.name = "NeiroDesktop"
 
 pluginManagement {
     repositories {

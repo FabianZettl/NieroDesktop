@@ -105,6 +105,10 @@ class SubsonicClient(
         return base + params
     }
 
+    suspend fun getSong(id: String): dev.neiro.desktop.data.api.SongDto? = runCatching {
+        get("getSong", mapOf("id" to id)).song
+    }.getOrNull()
+
     fun coverArtUrl(coverArtId: String, size: Int = 300): String {
         val salt = "coverartdesktop"
         val token = md5(password + salt)

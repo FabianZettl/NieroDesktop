@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import kotlin.random.Random
 
 @Serializable
 data class DesktopPrefs(
@@ -17,9 +18,13 @@ data class DesktopPrefs(
     val homeSectionsJson: String = "",
     val lastFmPeriod: String = "1month",
     val isDarkMode: Boolean = true,
+    // Neiro Connect (Spotify Connect-like)
+    val connectEnabled: Boolean = false,
+    val connectPort: Int = 7373,
+    val connectToken: String = "",
     // Device sync
     val devicePath: String = "",
-    val deviceFolderTemplate: String = "{artist}/{album}/{track:02d} - {title}",
+    val deviceFolderTemplate: String = "{albumArtist}/{album}/{track:02d} - {title}",
     val deviceConvertFormat: String = "mp3",       // "original", "mp3", "ogg", "opus"
     val deviceConvertBitrate: Int = 192,            // kbps (when format != original)
     val deviceConvertOnlyLossless: Boolean = true,  // only transcode lossless source files
@@ -44,6 +49,15 @@ object DesktopPreferences {
         file.parentFile?.mkdirs()
         file.writeText(json.encodeToString(DesktopPrefs.serializer(), prefs))
         _prefs.value = prefs
+    }
+
+    /** Ensures a connect token exists — generates and saves one if blank. */
+    fun ensureConnectToken(): String {
+        val existing = _prefs.value.connectToken
+        if (existing.isNotBlank()) return existing
+        val token = Random.nextBytes(16).joinToString("") { "%02x".format(it) }
+        save(_prefs.value.copy(connectToken = token))
+        return token
     }
 
     fun isConfigured(): Boolean {

@@ -29,6 +29,8 @@ import coil3.compose.AsyncImage
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.prefs.DesktopPreferences
+import dev.neiro.desktop.ui.NavigationState
+import dev.neiro.desktop.ui.Screen
 import dev.neiro.desktop.ui.theme.LocalNeiroDarkMode
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
@@ -136,13 +138,35 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.height(2.dp))
-                        Text(
-                            song?.artist ?: "",
-                            color = onOverlaySub,
-                            fontSize = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (song?.artistId != null && song.artist != null) {
+                                Text(
+                                    song.artist,
+                                    color = onOverlaySub,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable {
+                                        NavigationState.navigate(Screen.Artist(song.artistId, song.artist))
+                                    }
+                                )
+                            } else {
+                                Text(song?.artist ?: "", color = onOverlaySub, fontSize = 15.sp)
+                            }
+                            if (song?.albumId != null && song.album != null) {
+                                Text("·", color = onOverlaySub, fontSize = 15.sp)
+                                Text(
+                                    song.album,
+                                    color = onOverlaySub,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable {
+                                        NavigationState.navigate(Screen.Album(song.albumId, song.album))
+                                    }
+                                )
+                            }
+                        }
                     }
                     if (canLove) {
                         IconButton(onClick = {
