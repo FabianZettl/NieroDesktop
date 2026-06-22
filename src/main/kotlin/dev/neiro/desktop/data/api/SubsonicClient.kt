@@ -135,6 +135,11 @@ class SubsonicClient(
             .albumList2?.album ?: emptyList()
     }.getOrElse { emptyList() }
 
+    suspend fun getSimilarSongs(songId: String, count: Int = 30): List<SongDto> = runCatching {
+        get("getSimilarSongs2", mapOf("id" to songId, "count" to "$count"))
+            .similarSongs2?.song ?: emptyList()
+    }.getOrElse { emptyList() }
+
     suspend fun getLyrics(songId: String): StructuredLyrics? = runCatching {
         val all = get("getLyricsBySongId", mapOf("id" to songId))
             .lyricsList?.structuredLyrics ?: return@runCatching null

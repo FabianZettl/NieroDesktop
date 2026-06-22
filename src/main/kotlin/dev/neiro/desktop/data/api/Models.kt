@@ -112,7 +112,9 @@ data class SubsonicResponse(
     // getGenres
     val genres: GenresContainer? = null,
     // getInternetRadioStations
-    val internetRadioStations: RadioStationsContainer? = null
+    val internetRadioStations: RadioStationsContainer? = null,
+    // getSimilarSongs2
+    val similarSongs2: SimilarSongsResult? = null
 )
 
 @Serializable
@@ -137,6 +139,13 @@ data class ArtistWithAlbums(
 
 @Serializable
 data class PlaylistsContainer(val playlist: List<PlaylistDto> = emptyList())
+
+// ── getSimilarSongs2 ──────────────────────────────────────────────────────────
+
+@Serializable
+data class SimilarSongsResult(
+    val song: List<SongDto> = emptyList()
+)
 
 // ── getStarred2 ───────────────────────────────────────────────────────────────
 

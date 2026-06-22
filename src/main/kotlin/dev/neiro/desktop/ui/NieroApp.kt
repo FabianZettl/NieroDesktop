@@ -12,6 +12,7 @@ import dev.neiro.desktop.ui.home.HomeScreen
 import dev.neiro.desktop.ui.library.AlbumsScreen
 import dev.neiro.desktop.ui.library.ArtistsScreen
 import dev.neiro.desktop.ui.library.GenresScreen
+import dev.neiro.desktop.ui.library.PlaylistDetailScreen
 import dev.neiro.desktop.ui.library.PlaylistsScreen
 import dev.neiro.desktop.ui.library.RadioScreen
 import dev.neiro.desktop.ui.library.StarredScreen
@@ -121,6 +122,10 @@ fun NieroApp() {
                             onBack = { NavigationState.back() }
                         )
                         is Screen.NowPlaying -> NowPlayingScreen(onBack = { NavigationState.back() })
+                        is Screen.PlaylistDetail -> PlaylistDetailScreen(
+                            playlistId = s.playlistId,
+                            onBack = { NavigationState.back() }
+                        )
                     }
                 }
                 MiniPlayer()

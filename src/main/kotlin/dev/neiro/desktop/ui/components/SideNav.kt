@@ -30,7 +30,6 @@ import dev.neiro.desktop.ui.theme.LocalNeiroDarkMode
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NieroDivider
 import dev.neiro.desktop.ui.theme.NieroDividerLight
-import kotlinx.coroutines.launch
 
 @Composable
 fun SideNav(
@@ -42,7 +41,6 @@ fun SideNav(
     val palette = LocalNeiroPalette.current
     val isDark  = LocalNeiroDarkMode.current
     val client  by AppState.client.collectAsState()
-    val scope   = rememberCoroutineScope()
 
     val sidebarBg    = if (isDark) palette.surface.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.88f)
     val dividerColor = if (isDark) NieroDivider else NieroDividerLight
@@ -165,12 +163,7 @@ fun SideNav(
                         color    = palette.textSecondary,
                         accent   = palette.accent,
                         isDark   = isDark,
-                        onClick  = {
-                            scope.launch {
-                                val full = client?.getPlaylist(playlist.id)
-                                full?.entry?.let { AppState.player.playQueue(it) }
-                            }
-                        }
+                        onClick  = { onNavigate(Screen.PlaylistDetail(playlist.id, playlist.name)) }
                     )
                 }
             }

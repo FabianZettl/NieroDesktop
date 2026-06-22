@@ -18,6 +18,7 @@ sealed class Screen {
     data class Album(val albumId: String, val albumName: String = "") : Screen()
     data class Artist(val artistId: String, val artistName: String = "") : Screen()
     data class Genre(val name: String) : Screen()
+    data class PlaylistDetail(val playlistId: String, val playlistName: String = "") : Screen()
     data object NowPlaying : Screen()
 }
 

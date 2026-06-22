@@ -1,21 +1,22 @@
 package dev.neiro.desktop.ui.player
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -26,9 +27,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.LastFmClient
+import dev.neiro.desktop.data.api.SongDto
 import dev.neiro.desktop.data.api.StructuredLyrics
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.NavigationState
@@ -37,6 +38,8 @@ import dev.neiro.desktop.ui.theme.LocalNeiroDarkMode
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
 import kotlinx.coroutines.launch
+
+private enum class NowPlayingTab { QUEUE, LYRICS, SIMILAR }
 
 @Composable
 fun NowPlayingScreen(onBack: () -> Unit) {
@@ -48,325 +51,358 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     val scope       = rememberCoroutineScope()
 
     val song     = playerState.currentSong
-    val coverUrl = song?.coverArt?.let { client?.coverArtUrl(it) }
+    val coverUrl = song?.coverArt?.let { client?.coverArtUrl(it, size = 600) }
 
-    var isLoved    by remember(song?.id) { mutableStateOf(false) }
-    var showQueue  by remember { mutableStateOf(false) }
-    var showLyrics by remember { mutableStateOf(false) }
-    var lyrics     by remember(song?.id) { mutableStateOf<StructuredLyrics?>(null) }
-
-    LaunchedEffect(song?.id) {
-        lyrics = null
-        showLyrics = false
-        val id = song?.id ?: return@LaunchedEffect
-        val c  = client  ?: return@LaunchedEffect
-        lyrics = c.getLyrics(id)
-    }
+    var isLoved     by remember(song?.id) { mutableStateOf(false) }
+    var lyrics      by remember(song?.id) { mutableStateOf<StructuredLyrics?>(null) }
+    var similarSongs by remember(song?.id) { mutableStateOf<List<SongDto>>(emptyList()) }
+    var activeTab   by remember { mutableStateOf(NowPlayingTab.QUEUE) }
 
     val canLove = prefs.lastFmSessionKey.isNotBlank() && song != null
 
-    // Colors — always "immersive" but adapt for light mode overlay strength
-    val overlayAlpha = if (isDark) 0.60f else 0.45f
-    val overlayColor = if (isDark) Color.Black.copy(alpha = overlayAlpha) else Color.Black.copy(alpha = overlayAlpha)
-    // On light mode with album art, text is still white-ish (album art acts as dark bg)
-    val onOverlay     = Color.White
-    val onOverlaySub  = Color.White.copy(alpha = 0.65f)
-    val onOverlayHint = Color.White.copy(alpha = 0.45f)
+    LaunchedEffect(song?.id) {
+        lyrics = null
+        similarSongs = emptyList()
+        val id = song?.id ?: return@LaunchedEffect
+        val c  = client  ?: return@LaunchedEffect
+        lyrics = c.getLyrics(id)
+        similarSongs = c.getSimilarSongs(id)
+    }
 
-    Box(Modifier.fillMaxSize()) {
-        // ── Blurred background ─────────────────────────────────────────────
-        if (coverUrl != null) {
+    // Subtle gradient background from palette
+    val bgGradient = Brush.verticalGradient(
+        listOf(
+            palette.accent.copy(alpha = if (isDark) 0.12f else 0.07f),
+            palette.background
+        )
+    )
+
+    Row(modifier = Modifier.fillMaxSize().background(bgGradient)) {
+
+        // ── Left column — Art + Info + Controls ───────────────────────────────
+        Column(
+            modifier = Modifier
+                .width(420.dp)
+                .fillMaxHeight()
+                .padding(horizontal = 40.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Back button
+            Row(Modifier.fillMaxWidth()) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Default.KeyboardArrowDown, "Zurück",
+                        tint = palette.textSecondary, modifier = Modifier.size(24.dp))
+                }
+            }
+
+            Spacer(Modifier.weight(0.5f))
+
+            // Album art
             AsyncImage(
                 model = coverUrl,
-                contentDescription = null,
+                contentDescription = song?.title,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(50.dp)
-            )
-        } else {
-            Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(
-                    palette.accent.copy(alpha = 0.7f),
-                    palette.background
-                ))
-            ))
-        }
-        // Dark overlay — adapts to mode
-        Box(Modifier.fillMaxSize().background(overlayColor))
-
-        Row(Modifier.fillMaxSize()) {
-            // ── Main player column ────────────────────────────────────────
-            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(horizontal = 56.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .size(300.dp)
+                    .shadow(32.dp, RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(NieroSurfaceHigh)
+            )
+
+            Spacer(Modifier.height(28.dp))
+
+            // Song title + love button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Top bar: back + title + queue
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.KeyboardArrowDown, "Back",
-                            tint = onOverlay, modifier = Modifier.size(28.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        song?.title ?: "—",
+                        color = palette.textPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    // Artist — clickable
+                    if (song?.artistId != null && song.artist != null) {
+                        Text(
+                            song.artist,
+                            color = palette.accent,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable {
+                                NavigationState.navigate(Screen.Artist(song.artistId, song.artist))
+                            }
+                        )
+                    } else {
+                        Text(song?.artist ?: "", color = palette.textSecondary, fontSize = 15.sp)
                     }
-                    Spacer(Modifier.weight(1f))
-                    Text("NOW PLAYING",
-                        color = onOverlayHint,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.5.sp)
-                    Spacer(Modifier.weight(1f))
-                    if (lyrics != null) {
-                        IconButton(onClick = { showLyrics = !showLyrics; if (showLyrics) showQueue = false }) {
-                            Icon(Icons.Default.MusicNote, "Lyrics",
-                                tint = if (showLyrics) palette.accent else onOverlay,
-                                modifier = Modifier.size(22.dp))
-                        }
-                    }
-                    IconButton(onClick = { showQueue = !showQueue; if (showQueue) showLyrics = false }) {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, "Queue",
-                            tint = if (showQueue) palette.accent else onOverlay,
-                            modifier = Modifier.size(22.dp))
+                    // Album — clickable
+                    if (song?.albumId != null && song.album != null) {
+                        Text(
+                            song.album,
+                            color = palette.textSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable {
+                                NavigationState.navigate(Screen.Album(song.albumId, song.album))
+                            }
+                        )
+                    } else {
+                        Text(song?.album ?: "", color = palette.textSecondary, fontSize = 13.sp)
                     }
                 }
 
-                Spacer(Modifier.weight(0.25f))
-
-                // Album art
-                AsyncImage(
-                    model = coverUrl,
-                    contentDescription = song?.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(300.dp)
-                        .shadow(24.dp, RoundedCornerShape(16.dp))
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(NieroSurfaceHigh)
-                )
-
-                Spacer(Modifier.weight(0.25f))
-
-                // Track info + love
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            song?.title ?: "—",
-                            color = onOverlay,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (song?.artistId != null && song.artist != null) {
-                                Text(
-                                    song.artist,
-                                    color = onOverlaySub,
-                                    fontSize = 15.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable {
-                                        NavigationState.navigate(Screen.Artist(song.artistId, song.artist))
-                                    }
-                                )
-                            } else {
-                                Text(song?.artist ?: "", color = onOverlaySub, fontSize = 15.sp)
-                            }
-                            if (song?.albumId != null && song.album != null) {
-                                Text("·", color = onOverlaySub, fontSize = 15.sp)
-                                Text(
-                                    song.album,
-                                    color = onOverlaySub,
-                                    fontSize = 15.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable {
-                                        NavigationState.navigate(Screen.Album(song.albumId, song.album))
-                                    }
-                                )
+                if (canLove) {
+                    IconButton(onClick = {
+                        scope.launch {
+                            if (song != null) {
+                                LastFmClient().loveTrack(song.title, song.artist ?: "", prefs.lastFmSessionKey)
+                                isLoved = !isLoved
                             }
                         }
+                    }) {
+                        Icon(
+                            if (isLoved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            "Favorit",
+                            tint = if (isLoved) palette.accent else palette.textSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
-                    if (canLove) {
-                        IconButton(onClick = {
-                            scope.launch {
-                                if (song != null) {
-                                    LastFmClient().loveTrack(song.title, song.artist ?: "", prefs.lastFmSessionKey)
-                                    isLoved = !isLoved
-                                }
-                            }
-                        }) {
-                            Icon(
-                                if (isLoved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                "Love",
-                                tint = if (isLoved) palette.accent else onOverlay,
-                                modifier = Modifier.size(26.dp)
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            // Format badges
+            val badges = listOfNotNull(
+                song?.suffix?.uppercase()?.takeIf { it.isNotBlank() },
+                song?.year?.toString()
+            )
+            if (badges.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    badges.forEach { badge ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(palette.surface)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                badge,
+                                color = palette.textSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.5.sp
                             )
                         }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+            }
 
-                Spacer(Modifier.height(20.dp))
+            // Seek bar
+            val progress = if (playerState.durationMs > 0)
+                (playerState.positionMs.toFloat() / playerState.durationMs).coerceIn(0f, 1f)
+            else 0f
 
-                // Seek bar
-                val progress = if (playerState.durationMs > 0)
-                    (playerState.positionMs.toFloat() / playerState.durationMs).coerceIn(0f, 1f)
-                else 0f
-
-                Slider(
-                    value = progress,
-                    onValueChange = { AppState.player.seekTo((it * playerState.durationMs).toLong()) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = onOverlay,
-                        activeTrackColor = onOverlay,
-                        inactiveTrackColor = onOverlay.copy(alpha = 0.22f)
-                    )
+            Slider(
+                value = progress,
+                onValueChange = { AppState.player.seekTo((it * playerState.durationMs).toLong()) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = SliderDefaults.colors(
+                    thumbColor = palette.textPrimary,
+                    activeTrackColor = palette.textPrimary,
+                    inactiveTrackColor = palette.textSecondary.copy(alpha = 0.22f)
                 )
-                Row(Modifier.fillMaxWidth()) {
-                    Text(formatMs(playerState.positionMs), color = onOverlayHint, fontSize = 11.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text(formatMs(playerState.durationMs), color = onOverlayHint, fontSize = 11.sp)
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Text(formatMs(playerState.positionMs), color = palette.textSecondary, fontSize = 11.sp)
+                Spacer(Modifier.weight(1f))
+                Text(formatMs(playerState.durationMs), color = palette.textSecondary, fontSize = 11.sp)
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Playback controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { AppState.player.toggleShuffle() }) {
+                    Icon(Icons.Default.Shuffle, "Shuffle",
+                        tint = if (playerState.isShuffled) palette.accent else palette.textSecondary,
+                        modifier = Modifier.size(20.dp))
                 }
-
-                Spacer(Modifier.height(20.dp))
-
-                // Playback controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                IconButton(
+                    onClick = { AppState.player.playPrev() },
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    IconButton(onClick = { AppState.player.toggleShuffle() }) {
-                        Icon(Icons.Default.Shuffle, "Shuffle",
-                            tint = if (playerState.isShuffled) palette.accent else onOverlaySub,
-                            modifier = Modifier.size(22.dp))
-                    }
-                    IconButton(onClick = { AppState.player.playPrev() }, modifier = Modifier.size(52.dp)) {
-                        Icon(Icons.Default.SkipPrevious, "Prev",
-                            tint = onOverlay, modifier = Modifier.size(38.dp))
-                    }
-                    FilledIconButton(
-                        onClick = { AppState.player.togglePlayPause() },
-                        modifier = Modifier.size(64.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = onOverlay)
-                    ) {
-                        Icon(
-                            if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            "Play/Pause",
-                            tint = Color.Black,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                    IconButton(onClick = { AppState.player.playNext() }, modifier = Modifier.size(52.dp)) {
-                        Icon(Icons.Default.SkipNext, "Next",
-                            tint = onOverlay, modifier = Modifier.size(38.dp))
-                    }
-                    IconButton(onClick = { AppState.player.cycleRepeat() }) {
-                        Icon(
-                            if (playerState.repeatMode == 1) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                            "Repeat",
-                            tint = if (playerState.repeatMode > 0) palette.accent else onOverlaySub,
-                            modifier = Modifier.size(22.dp))
-                    }
+                    Icon(Icons.Default.SkipPrevious, "Zurück",
+                        tint = palette.textPrimary, modifier = Modifier.size(32.dp))
                 }
-
-                Spacer(Modifier.height(20.dp))
-
-                // Volume
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Filled.VolumeDown, null,
-                        tint = onOverlayHint, modifier = Modifier.size(16.dp))
-                    Slider(
-                        value = playerState.volume / 100f,
-                        onValueChange = { AppState.player.setVolume((it * 100).toInt()) },
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                        colors = SliderDefaults.colors(
-                            thumbColor = onOverlay,
-                            activeTrackColor = onOverlay,
-                            inactiveTrackColor = onOverlay.copy(alpha = 0.22f)
-                        )
+                FilledIconButton(
+                    onClick = { AppState.player.togglePlayPause() },
+                    modifier = Modifier.size(58.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.textPrimary)
+                ) {
+                    Icon(
+                        if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        "Play/Pause",
+                        tint = if (isDark) Color.Black else Color.White,
+                        modifier = Modifier.size(32.dp)
                     )
-                    Icon(Icons.AutoMirrored.Filled.VolumeUp, null,
-                        tint = onOverlayHint, modifier = Modifier.size(16.dp))
+                }
+                IconButton(
+                    onClick = { AppState.player.playNext() },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Default.SkipNext, "Weiter",
+                        tint = palette.textPrimary, modifier = Modifier.size(32.dp))
+                }
+                IconButton(onClick = { AppState.player.cycleRepeat() }) {
+                    Icon(
+                        if (playerState.repeatMode == 1) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                        "Wiederholen",
+                        tint = if (playerState.repeatMode > 0) palette.accent else palette.textSecondary,
+                        modifier = Modifier.size(20.dp))
                 }
             }
 
-            // ── Lyrics panel ──────────────────────────────────────────────
-            if (showLyrics && lyrics != null) {
-                LyricsPanel(
-                    lyrics = lyrics!!,
-                    positionMs = playerState.positionMs,
-                    onOverlay = onOverlay,
-                    accent = palette.accent
-                )
+            Spacer(Modifier.weight(1f))
+        }
+
+        // ── Vertical divider ──────────────────────────────────────────────────
+        VerticalDivider(
+            color = palette.textSecondary.copy(alpha = 0.12f),
+            modifier = Modifier.fillMaxHeight().padding(vertical = 24.dp)
+        )
+
+        // ── Right column — Tabs ───────────────────────────────────────────────
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            // Tab bar
+            val tabTitles = buildList {
+                add("Als Nächstes")
+                if (lyrics != null) add("Songtexte")
+                if (similarSongs.isNotEmpty()) add("Ähnliche")
+            }
+            val tabEnums = buildList {
+                add(NowPlayingTab.QUEUE)
+                if (lyrics != null) add(NowPlayingTab.LYRICS)
+                if (similarSongs.isNotEmpty()) add(NowPlayingTab.SIMILAR)
+            }
+            val tabIndex = tabEnums.indexOf(activeTab).coerceAtLeast(0)
+
+            TabRow(
+                selectedTabIndex = tabIndex,
+                containerColor = Color.Transparent,
+                contentColor = palette.accent,
+                divider = {
+                    HorizontalDivider(color = palette.textSecondary.copy(alpha = 0.15f))
+                }
+            ) {
+                tabTitles.forEachIndexed { i, title ->
+                    Tab(
+                        selected = tabIndex == i,
+                        onClick  = { activeTab = tabEnums[i] },
+                        text = {
+                            Text(
+                                title.uppercase(),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp
+                            )
+                        },
+                        selectedContentColor = palette.accent,
+                        unselectedContentColor = palette.textSecondary
+                    )
+                }
             }
 
-            // ── Queue panel ───────────────────────────────────────────────
-            if (showQueue && playerState.queue.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .width(300.dp)
-                        .fillMaxHeight()
-                        .background(Color.Black.copy(alpha = 0.45f))
-                ) {
-                    Text("Queue",
-                        color = onOverlay,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
-                    HorizontalDivider(color = onOverlay.copy(alpha = 0.12f))
-                    LazyColumn {
-                        itemsIndexed(playerState.queue) { index, track ->
-                            val isCurrent = index == playerState.queueIndex
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(if (isCurrent) onOverlay.copy(alpha = 0.1f) else Color.Transparent)
-                                    .clickable { AppState.player.playQueue(playerState.queue, index) }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                AsyncImage(
-                                    model = track.coverArt?.let { client?.coverArtUrl(it) },
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(NieroSurfaceHigh)
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text(track.title,
-                                        color = if (isCurrent) palette.accent else onOverlay,
-                                        fontSize = 13.sp,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(track.artist ?: "",
-                                        color = onOverlaySub,
-                                        fontSize = 11.sp,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                if (isCurrent && playerState.isPlaying) {
-                                    Icon(Icons.Default.Equalizer, null,
-                                        tint = palette.accent, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                    }
+            // Tab content
+            when (activeTab) {
+                NowPlayingTab.QUEUE ->
+                    QueueContent(playerState.queue, playerState.queueIndex, client?.let { c ->
+                        { id: String -> c.coverArtUrl(id) }
+                    })
+                NowPlayingTab.LYRICS ->
+                    if (lyrics != null) LyricsContent(lyrics!!, playerState.positionMs, palette.accent, palette.textPrimary, palette.textSecondary)
+                NowPlayingTab.SIMILAR ->
+                    SimilarContent(similarSongs, client?.let { c -> { id: String -> c.coverArtUrl(id) } })
+            }
+        }
+    }
+}
+
+// ── Queue tab ─────────────────────────────────────────────────────────────────
+
+@Composable
+private fun QueueContent(
+    queue: List<SongDto>,
+    currentIndex: Int,
+    coverUrlProvider: ((String) -> String)?
+) {
+    val palette = LocalNeiroPalette.current
+    LazyColumn(
+        contentPadding = PaddingValues(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        itemsIndexed(queue) { index, track ->
+            val isCurrent = index == currentIndex
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (isCurrent) palette.accent.copy(alpha = 0.1f) else Color.Transparent)
+                    .clickable { AppState.player.playQueue(queue, index) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AsyncImage(
+                    model = track.coverArt?.let { coverUrlProvider?.invoke(it) },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)).background(NieroSurfaceHigh)
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        track.title,
+                        color = if (isCurrent) palette.accent else palette.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(track.artist ?: "", color = palette.textSecondary, fontSize = 11.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (isCurrent) {
+                    Icon(Icons.Default.Equalizer, null,
+                        tint = palette.accent, modifier = Modifier.size(16.dp))
                 }
             }
         }
     }
 }
 
+// ── Lyrics tab ────────────────────────────────────────────────────────────────
+
 @Composable
-private fun LyricsPanel(
+private fun LyricsContent(
     lyrics: StructuredLyrics,
     positionMs: Long,
-    onOverlay: Color,
-    accent: Color
+    accent: Color,
+    textPrimary: Color,
+    textSecondary: Color
 ) {
     val lines = lyrics.line
     if (lines.isEmpty()) return
@@ -377,44 +413,76 @@ private fun LyricsPanel(
     } else -1
 
     val listState = rememberLazyListState()
-
     LaunchedEffect(currentIndex) {
         if (lyrics.synced && currentIndex >= 0) {
             listState.animateScrollToItem(
-                index = currentIndex.coerceIn(0, lines.size - 1),
-                scrollOffset = -120
+                currentIndex.coerceIn(0, lines.size - 1),
+                scrollOffset = -160
             )
         }
     }
 
-    Column(
-        modifier = Modifier
-            .width(320.dp)
-            .fillMaxHeight()
-            .background(Color.Black.copy(alpha = 0.45f))
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxSize()
     ) {
-        Text(
-            "Lyrics",
-            color = onOverlay,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
-        )
-        HorizontalDivider(color = onOverlay.copy(alpha = 0.12f))
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            itemsIndexed(lines) { index, line ->
-                val isCurrent = lyrics.synced && index == currentIndex
-                Text(
-                    text = line.value,
-                    color = if (isCurrent) accent else onOverlay.copy(alpha = if (lyrics.synced) 0.45f else 0.85f),
-                    fontSize = if (isCurrent) 17.sp else 15.sp,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                    lineHeight = 22.sp
+        itemsIndexed(lines) { index, line ->
+            val isCurrent = lyrics.synced && index == currentIndex
+            Text(
+                text = line.value,
+                color = when {
+                    isCurrent -> textPrimary
+                    lyrics.synced -> textSecondary.copy(alpha = 0.4f)
+                    else -> textSecondary.copy(alpha = 0.85f)
+                },
+                fontSize = if (isCurrent) 22.sp else 20.sp,
+                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                lineHeight = 28.sp
+            )
+        }
+    }
+}
+
+// ── Similar songs tab ─────────────────────────────────────────────────────────
+
+@Composable
+private fun SimilarContent(
+    songs: List<SongDto>,
+    coverUrlProvider: ((String) -> String)?
+) {
+    val palette = LocalNeiroPalette.current
+    LazyColumn(
+        contentPadding = PaddingValues(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        itemsIndexed(songs) { index, song ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { AppState.player.playQueue(songs, index) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AsyncImage(
+                    model = song.coverArt?.let { coverUrlProvider?.invoke(it) },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)).background(NieroSurfaceHigh)
                 )
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, color = palette.textPrimary, fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.artist ?: "", color = palette.textSecondary, fontSize = 11.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                val dur = song.duration
+                if (dur > 0) {
+                    Text("%d:%02d".format(dur / 60, dur % 60),
+                        color = palette.textSecondary, fontSize = 12.sp)
+                }
             }
         }
     }
