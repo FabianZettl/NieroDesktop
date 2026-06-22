@@ -106,7 +106,13 @@ data class SubsonicResponse(
     // song
     val song: SongDto? = null,
     // getLyricsBySongId
-    val lyricsList: LyricsList? = null
+    val lyricsList: LyricsList? = null,
+    // getStarred2
+    val starred2: StarredResult? = null,
+    // getGenres
+    val genres: GenresContainer? = null,
+    // getInternetRadioStations
+    val internetRadioStations: RadioStationsContainer? = null
 )
 
 @Serializable
@@ -131,6 +137,44 @@ data class ArtistWithAlbums(
 
 @Serializable
 data class PlaylistsContainer(val playlist: List<PlaylistDto> = emptyList())
+
+// ── getStarred2 ───────────────────────────────────────────────────────────────
+
+@Serializable
+data class StarredResult(
+    val song: List<SongDto> = emptyList(),
+    val album: List<AlbumDto> = emptyList(),
+    val artist: List<ArtistIndexEntry> = emptyList()
+)
+
+// ── getGenres ─────────────────────────────────────────────────────────────────
+
+@Serializable
+data class GenreDto(
+    val value: String = "",
+    val songCount: Int = 0,
+    val albumCount: Int = 0
+)
+
+@Serializable
+data class GenresContainer(
+    @SerialName("genre") val genres: List<GenreDto> = emptyList()
+)
+
+// ── getInternetRadioStations ──────────────────────────────────────────────────
+
+@Serializable
+data class RadioStationDto(
+    val id: String = "",
+    val name: String = "",
+    val streamUrl: String = "",
+    val homePageUrl: String? = null
+)
+
+@Serializable
+data class RadioStationsContainer(
+    @SerialName("internetRadioStation") val stations: List<RadioStationDto> = emptyList()
+)
 
 // ── getLyricsBySongId ─────────────────────────────────────────────────────────
 

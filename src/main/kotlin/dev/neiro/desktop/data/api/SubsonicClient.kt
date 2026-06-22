@@ -118,6 +118,23 @@ class SubsonicClient(
             "&v=1.16.1&c=neiro-desktop&f=json"
     }
 
+    suspend fun getStarred(): StarredResult = runCatching {
+        get("getStarred2").starred2 ?: StarredResult()
+    }.getOrElse { StarredResult() }
+
+    suspend fun getGenres(): List<GenreDto> = runCatching {
+        get("getGenres").genres?.genres ?: emptyList()
+    }.getOrElse { emptyList() }
+
+    suspend fun getRadioStations(): List<RadioStationDto> = runCatching {
+        get("getInternetRadioStations").internetRadioStations?.stations ?: emptyList()
+    }.getOrElse { emptyList() }
+
+    suspend fun getAlbumsByGenre(genre: String, size: Int = 100): List<AlbumDto> = runCatching {
+        get("getAlbumList2", mapOf("type" to "byGenre", "genre" to genre, "size" to "$size"))
+            .albumList2?.album ?: emptyList()
+    }.getOrElse { emptyList() }
+
     suspend fun getLyrics(songId: String): StructuredLyrics? = runCatching {
         val all = get("getLyricsBySongId", mapOf("id" to songId))
             .lyricsList?.structuredLyrics ?: return@runCatching null

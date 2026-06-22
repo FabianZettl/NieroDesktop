@@ -11,7 +11,10 @@ import dev.neiro.desktop.ui.artist.ArtistScreen
 import dev.neiro.desktop.ui.home.HomeScreen
 import dev.neiro.desktop.ui.library.AlbumsScreen
 import dev.neiro.desktop.ui.library.ArtistsScreen
+import dev.neiro.desktop.ui.library.GenresScreen
 import dev.neiro.desktop.ui.library.PlaylistsScreen
+import dev.neiro.desktop.ui.library.RadioScreen
+import dev.neiro.desktop.ui.library.StarredScreen
 import dev.neiro.desktop.ui.player.MiniPlayer
 import dev.neiro.desktop.ui.player.NowPlayingScreen
 import dev.neiro.desktop.ui.search.SearchScreen
@@ -98,6 +101,15 @@ fun NieroApp() {
                         )
                         is Screen.Settings -> SettingsScreen(onDone = { AppState.initClient() })
                         is Screen.DeviceSync -> DeviceSyncScreen()
+                        is Screen.Starred -> StarredScreen()
+                        is Screen.Genres -> GenresScreen(
+                            onGenreClick = { NavigationState.navigate(Screen.Genre(it)) }
+                        )
+                        is Screen.Radio -> RadioScreen()
+                        is Screen.Genre -> AlbumsScreen(
+                            genre = s.name,
+                            onAlbumClick = { NavigationState.navigate(Screen.Album(it.id, it.name)) }
+                        )
                         is Screen.Album -> AlbumScreen(
                             albumId = s.albumId,
                             onArtistClick = { id, name -> NavigationState.navigate(Screen.Artist(id, name)) },

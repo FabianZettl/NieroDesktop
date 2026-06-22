@@ -141,6 +141,20 @@ class DesktopPlayer {
         vlcPlayer?.mediaPlayer()?.media()?.play(url)
     }
 
+    /** Play a raw URL (e.g. internet radio stream) without going through the streamUrlProvider. */
+    fun playUrl(url: String, title: String) {
+        val fake = SongDto(id = url, title = title)
+        _state.value = _state.value.copy(
+            currentSong = fake,
+            queue = listOf(fake),
+            queueIndex = 0,
+            isPlaying = true,
+            positionMs = 0L,
+            durationMs = 0L
+        )
+        vlcPlayer?.mediaPlayer()?.media()?.play(url)
+    }
+
     fun toggleShuffle() {
         _state.value = _state.value.copy(isShuffled = !_state.value.isShuffled)
     }

@@ -24,7 +24,7 @@ import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
 
 @Composable
-fun AlbumsScreen(onAlbumClick: (AlbumDto) -> Unit = {}) {
+fun AlbumsScreen(genre: String? = null, onAlbumClick: (AlbumDto) -> Unit = {}) {
     val palette = LocalNeiroPalette.current
     val client by AppState.client.collectAsState()
 
@@ -35,22 +35,28 @@ fun AlbumsScreen(onAlbumClick: (AlbumDto) -> Unit = {}) {
 
     suspend fun loadMore() {
         val c = client ?: return
-        val page = c.getAlbumList("alphabeticalByName", pageSize, offset)
-        albums = albums + page
+        val page = if (genre != null) {
+            c.getAlbumsByGenre(genre, pageSize)
+        } else {
+            c.getAlbumList("alphabeticalByName", pageSize, offset)
+        }
+        albums = if (genre != null) page else albums + page
         offset += page.size
         loading = false
     }
 
-    LaunchedEffect(client) {
+    LaunchedEffect(client, genre) {
         albums = emptyList()
         offset = 0
         loading = true
         loadMore()
     }
 
+    val title = if (genre != null) genre else "Alben"
+
     Column(modifier = Modifier.fillMaxSize().background(palette.background)) {
         Text(
-            "Albums",
+            title,
             color = palette.textPrimary,
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
