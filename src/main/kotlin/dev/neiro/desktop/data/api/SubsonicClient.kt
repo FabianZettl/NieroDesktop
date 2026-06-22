@@ -118,5 +118,12 @@ class SubsonicClient(
             "&v=1.16.1&c=neiro-desktop&f=json"
     }
 
+    suspend fun getLyrics(songId: String): StructuredLyrics? = runCatching {
+        val all = get("getLyricsBySongId", mapOf("id" to songId))
+            .lyricsList?.structuredLyrics ?: return@runCatching null
+        // Prefer synced lyrics, fall back to unsynced
+        all.firstOrNull { it.synced } ?: all.firstOrNull()
+    }.getOrNull()
+
     fun close() = http.close()
 }

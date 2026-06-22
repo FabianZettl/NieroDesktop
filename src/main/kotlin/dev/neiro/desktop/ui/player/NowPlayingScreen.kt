@@ -26,8 +26,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.LastFmClient
+import dev.neiro.desktop.data.api.StructuredLyrics
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.NavigationState
 import dev.neiro.desktop.ui.Screen
@@ -48,8 +50,18 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     val song     = playerState.currentSong
     val coverUrl = song?.coverArt?.let { client?.coverArtUrl(it) }
 
-    var isLoved   by remember(song?.id) { mutableStateOf(false) }
-    var showQueue by remember { mutableStateOf(false) }
+    var isLoved    by remember(song?.id) { mutableStateOf(false) }
+    var showQueue  by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
+    var lyrics     by remember(song?.id) { mutableStateOf<StructuredLyrics?>(null) }
+
+    LaunchedEffect(song?.id) {
+        lyrics = null
+        showLyrics = false
+        val id = song?.id ?: return@LaunchedEffect
+        val c  = client  ?: return@LaunchedEffect
+        lyrics = c.getLyrics(id)
+    }
 
     val canLove = prefs.lastFmSessionKey.isNotBlank() && song != null
 
@@ -103,7 +115,14 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 1.5.sp)
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { showQueue = !showQueue }) {
+                    if (lyrics != null) {
+                        IconButton(onClick = { showLyrics = !showLyrics; if (showLyrics) showQueue = false }) {
+                            Icon(Icons.Default.MusicNote, "Lyrics",
+                                tint = if (showLyrics) palette.accent else onOverlay,
+                                modifier = Modifier.size(22.dp))
+                        }
+                    }
+                    IconButton(onClick = { showQueue = !showQueue; if (showQueue) showLyrics = false }) {
                         Icon(Icons.AutoMirrored.Filled.QueueMusic, "Queue",
                             tint = if (showQueue) palette.accent else onOverlay,
                             modifier = Modifier.size(22.dp))
@@ -273,6 +292,16 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 }
             }
 
+            // ── Lyrics panel ──────────────────────────────────────────────
+            if (showLyrics && lyrics != null) {
+                LyricsPanel(
+                    lyrics = lyrics!!,
+                    positionMs = playerState.positionMs,
+                    onOverlay = onOverlay,
+                    accent = palette.accent
+                )
+            }
+
             // ── Queue panel ───────────────────────────────────────────────
             if (showQueue && playerState.queue.isNotEmpty()) {
                 Column(
@@ -327,6 +356,65 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricsPanel(
+    lyrics: StructuredLyrics,
+    positionMs: Long,
+    onOverlay: Color,
+    accent: Color
+) {
+    val lines = lyrics.line
+    if (lines.isEmpty()) return
+
+    val currentIndex = if (lyrics.synced) {
+        val adjusted = positionMs + lyrics.offset
+        lines.indexOfLast { (it.start ?: 0L) <= adjusted }.coerceAtLeast(0)
+    } else -1
+
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(currentIndex) {
+        if (lyrics.synced && currentIndex >= 0) {
+            listState.animateScrollToItem(
+                index = currentIndex.coerceIn(0, lines.size - 1),
+                scrollOffset = -120
+            )
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .width(320.dp)
+            .fillMaxHeight()
+            .background(Color.Black.copy(alpha = 0.45f))
+    ) {
+        Text(
+            "Lyrics",
+            color = onOverlay,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
+        )
+        HorizontalDivider(color = onOverlay.copy(alpha = 0.12f))
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            itemsIndexed(lines) { index, line ->
+                val isCurrent = lyrics.synced && index == currentIndex
+                Text(
+                    text = line.value,
+                    color = if (isCurrent) accent else onOverlay.copy(alpha = if (lyrics.synced) 0.45f else 0.85f),
+                    fontSize = if (isCurrent) 17.sp else 15.sp,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                    lineHeight = 22.sp
+                )
             }
         }
     }

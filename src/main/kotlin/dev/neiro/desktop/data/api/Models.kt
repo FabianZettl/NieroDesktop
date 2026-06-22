@@ -104,7 +104,9 @@ data class SubsonicResponse(
     // getPlaylist
     val playlist: PlaylistDto? = null,
     // song
-    val song: SongDto? = null
+    val song: SongDto? = null,
+    // getLyricsBySongId
+    val lyricsList: LyricsList? = null
 )
 
 @Serializable
@@ -129,3 +131,26 @@ data class ArtistWithAlbums(
 
 @Serializable
 data class PlaylistsContainer(val playlist: List<PlaylistDto> = emptyList())
+
+// ── getLyricsBySongId ─────────────────────────────────────────────────────────
+
+@Serializable
+data class LyricsLine(
+    val start: Long? = null,   // milliseconds offset, null if unsynced
+    val value: String = ""
+)
+
+@Serializable
+data class StructuredLyrics(
+    val displayArtist: String? = null,
+    val displayTitle: String? = null,
+    val lang: String? = null,
+    val offset: Long = 0,
+    val synced: Boolean = false,
+    val line: List<LyricsLine> = emptyList()
+)
+
+@Serializable
+data class LyricsList(
+    val structuredLyrics: List<StructuredLyrics> = emptyList()
+)
