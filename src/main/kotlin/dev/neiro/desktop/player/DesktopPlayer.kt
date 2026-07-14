@@ -117,6 +117,24 @@ class DesktopPlayer {
         }
     }
 
+    /** Moves the track at [from] to [to] within the queue, keeping the currently playing track "current". */
+    fun reorderQueue(from: Int, to: Int) {
+        val s = _state.value
+        if (from == to || from !in s.queue.indices || to !in s.queue.indices) return
+        val list = s.queue.toMutableList()
+        val moved = list.removeAt(from)
+        list.add(to, moved)
+
+        val newIndex = when {
+            s.queueIndex == from -> to
+            from < s.queueIndex && to >= s.queueIndex -> s.queueIndex - 1
+            from > s.queueIndex && to <= s.queueIndex -> s.queueIndex + 1
+            else -> s.queueIndex
+        }
+
+        _state.value = s.copy(queue = list, queueIndex = newIndex)
+    }
+
     fun togglePlayPause() {
         val playing = !_state.value.isPlaying
         _state.value = _state.value.copy(isPlaying = playing)

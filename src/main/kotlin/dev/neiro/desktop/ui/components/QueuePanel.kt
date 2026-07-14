@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -11,6 +12,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material3.*
@@ -20,11 +22,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.connect.NeiroConnectServer
@@ -152,18 +158,48 @@ fun QueuePanel(visible: Boolean, onToggle: () -> Unit) {
                         Text("Keine Wiedergabe", color = palette.textSecondary, fontSize = 13.sp)
                     }
                 } else {
-                    // ── Queue list ────────────────────────────────────────
+                    // ── Queue list (drag a row via its handle to reorder) ──
+                    val density = LocalDensity.current
+                    val rowHeightPx = with(density) { 54.dp.toPx() }
+                    var draggedIndex by remember { mutableStateOf<Int?>(null) }
+                    var dragOffsetY by remember { mutableStateOf(0f) }
+
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.weight(1f)
                     ) {
                         itemsIndexed(queue, key = { i, s -> "${i}_${s.id}" }) { index, track ->
+                            val isDragged = index == draggedIndex
                             QueueTrackRow(
                                 song      = track,
                                 isCurrent = index == queueIndex,
                                 client    = client?.let { c -> { id: String -> c.coverArtUrl(id) } },
                                 palette   = palette,
-                                onClick   = { AppState.player.playQueue(queue, index) }
+                                onClick   = { AppState.player.playQueue(queue, index) },
+                                modifier = Modifier
+                                    .zIndex(if (isDragged) 1f else 0f)
+                                    .graphicsLayer { translationY = if (isDragged) dragOffsetY else 0f },
+                                onDragHandlePointer = Modifier.pointerInput(index, queue.size) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { draggedIndex = index; dragOffsetY = 0f },
+                                        onDragEnd = { draggedIndex = null; dragOffsetY = 0f },
+                                        onDragCancel = { draggedIndex = null; dragOffsetY = 0f },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            val current = draggedIndex ?: return@detectDragGesturesAfterLongPress
+                                            dragOffsetY += dragAmount.y
+                                            val moveBy = (dragOffsetY / rowHeightPx).toInt()
+                                            if (moveBy != 0) {
+                                                val target = (current + moveBy).coerceIn(0, queue.lastIndex)
+                                                if (target != current) {
+                                                    AppState.player.reorderQueue(current, target)
+                                                    draggedIndex = target
+                                                    dragOffsetY -= moveBy * rowHeightPx
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
                             )
                         }
                     }
@@ -218,17 +254,26 @@ private fun QueueTrackRow(
     isCurrent: Boolean,
     client: ((String) -> String)?,
     palette: dev.neiro.desktop.ui.theme.NeiroPalette,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onDragHandlePointer: Modifier = Modifier
 ) {
     val bg = if (isCurrent) palette.accent.copy(alpha = 0.12f) else Color.Transparent
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .background(bg)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            Icons.Default.DragHandle,
+            contentDescription = "Ziehen zum Sortieren",
+            tint = palette.textSecondary.copy(alpha = 0.35f),
+            modifier = Modifier.size(14.dp).then(onDragHandlePointer)
+        )
+        Spacer(Modifier.width(6.dp))
         AsyncImage(
             model = song.coverArt?.let { client?.invoke(it) },
             contentDescription = null,
