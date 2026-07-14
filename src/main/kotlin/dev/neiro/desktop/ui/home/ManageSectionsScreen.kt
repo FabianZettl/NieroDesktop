@@ -302,12 +302,21 @@ private fun SectionCard(
                         config.sortType == AlbumSortType.MOST_PLAYED ||
                         config.sortType == AlbumSortType.RECENTLY_PLAYED
                     )
+                    // Self-heal sections created/left over before dataSource was wired up to the sort choice.
+                    LaunchedEffect(config.id, albumUsesLastFm, config.dataSource) {
+                        val expected = if (albumUsesLastFm) DataSource.LASTFM else DataSource.SUBSONIC
+                        if (config.contentType == SectionContentType.ALBUMS && config.dataSource != expected) {
+                            onUpdate { it.copy(dataSource = expected) }
+                        }
+                    }
                     if (albumUsesLastFm) {
                         FilterLabel("Last.fm Time Range", palette.textSecondary)
                         ChipRow {
                             LastFmPeriod.entries.forEach { period ->
                                 NeiroChip(period.displayName, config.lastFmPeriod == period, palette.accent) {
-                                    onUpdate { it.copy(lastFmPeriod = period) }
+                                    // This picker only ever shows when Last.fm is already implied —
+                                    // make sure dataSource actually reflects that.
+                                    onUpdate { it.copy(lastFmPeriod = period, dataSource = DataSource.LASTFM) }
                                 }
                             }
                         }
@@ -396,12 +405,19 @@ private fun SectionCard(
                         config.artistSortType == ArtistSortType.MOST_PLAYED ||
                         config.artistSortType == ArtistSortType.RECENTLY_PLAYED
                     )
+                    // Self-heal sections created/left over before dataSource was wired up to the sort choice.
+                    LaunchedEffect(config.id, artistUsesLastFm, config.dataSource) {
+                        val expected = if (artistUsesLastFm) DataSource.LASTFM else DataSource.SUBSONIC
+                        if (config.contentType == SectionContentType.ARTISTS && config.dataSource != expected) {
+                            onUpdate { it.copy(dataSource = expected) }
+                        }
+                    }
                     if (artistUsesLastFm) {
                         FilterLabel("Last.fm Time Range", palette.textSecondary)
                         ChipRow {
                             LastFmPeriod.entries.forEach { period ->
                                 NeiroChip(period.displayName, config.lastFmPeriod == period, palette.accent) {
-                                    onUpdate { it.copy(lastFmPeriod = period) }
+                                    onUpdate { it.copy(lastFmPeriod = period, dataSource = DataSource.LASTFM) }
                                 }
                             }
                         }
@@ -417,11 +433,18 @@ private fun SectionCard(
                 // ── TRACKS (Last.fm Top Tracks) ───────────────────────────────
                 if (config.contentType == SectionContentType.TRACKS) {
                     HorizontalDivider(color = palette.textSecondary.copy(alpha = 0.15f))
+                    // Top Tracks only exists as a Last.fm feature — make sure dataSource
+                    // is correct even for sections created/left over before this was enforced.
+                    LaunchedEffect(config.id, config.dataSource) {
+                        if (config.dataSource != DataSource.LASTFM) {
+                            onUpdate { it.copy(dataSource = DataSource.LASTFM) }
+                        }
+                    }
                     FilterLabel("Last.fm Time Range", palette.textSecondary)
                     ChipRow {
                         LastFmPeriod.entries.forEach { period ->
                             NeiroChip(period.displayName, config.lastFmPeriod == period, palette.accent) {
-                                onUpdate { it.copy(lastFmPeriod = period) }
+                                onUpdate { it.copy(lastFmPeriod = period, dataSource = DataSource.LASTFM) }
                             }
                         }
                     }

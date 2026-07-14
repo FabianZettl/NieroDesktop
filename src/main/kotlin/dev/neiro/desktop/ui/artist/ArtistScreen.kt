@@ -50,8 +50,6 @@ fun ArtistScreen(
     var artist by remember { mutableStateOf<ArtistWithAlbums?>(null) }
     var artistInfo by remember { mutableStateOf<LastFmClient.LfmArtistInfo?>(null) }
     var topTracks by remember { mutableStateOf<List<LfmTrack>>(emptyList()) }
-    // trackName.lowercase() -> user play count; loaded after topTracks arrive
-    var userTrackPlays by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var loading by remember { mutableStateOf(true) }
     var localPalette by remember { mutableStateOf(NeiroPalette()) }
 
@@ -63,18 +61,18 @@ fun ArtistScreen(
         val name = artist?.name ?: return@LaunchedEffect
         val lfm = LastFmClient()
         launch { artistInfo = lfm.getArtistInfo(name, prefs.lastFmUsername) }
-        launch { topTracks = lfm.getArtistTopTracks(name, 10) }
-    }
-
-    // Once top tracks are loaded, fetch per-user play counts in parallel
-    LaunchedEffect(topTracks, prefs.lastFmUsername) {
-        if (topTracks.isEmpty() || prefs.lastFmUsername.isBlank()) return@LaunchedEffect
-        val artistName = artist?.name ?: return@LaunchedEffect
-        val lfm = LastFmClient()
-        userTrackPlays = coroutineScope {
-            topTracks.map { track ->
-                async { track.name.lowercase() to lfm.getUserPlayCountForTrack(track.name, artistName, prefs.lastFmUsername) }
-            }.map { it.await() }.toMap()
+        launch {
+            // Personal top tracks for this artist: pull the user's overall top 1000 and
+            // filter by artist, rather than the artist's globally popular tracks — this
+            // matches what Last.fm's own website shows for "your top tracks by this artist".
+            topTracks = if (prefs.lastFmUsername.isNotBlank()) {
+                lfm.getTopTracks(prefs.lastFmUsername, "overall", 1000)
+                    .filter { it.artist.name.equals(name, ignoreCase = true) }
+                    .sortedByDescending { it.playCountLong }
+                    .take(10)
+            } else {
+                emptyList()
+            }
         }
     }
 
@@ -196,7 +194,7 @@ fun ArtistScreen(
                                                 TopTrackCell(
                                                     rank = topTracks.indexOf(track) + 1,
                                                     track = track,
-                                                    userPlays = userTrackPlays[track.name.lowercase()],
+                                                    userPlays = track.playCountLong.takeIf { it > 0 },
                                                     palette = palette,
                                                     modifier = Modifier.weight(1f)
                                                 ) {
