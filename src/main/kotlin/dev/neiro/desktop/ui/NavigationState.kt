@@ -18,11 +18,13 @@ sealed class Screen {
     data object Genres     : Screen()
     data object Radio      : Screen()
     data object Browser    : Screen()
+    data object Podcasts   : Screen()
     // Detail screens (pushed onto stack)
     data class Album(val albumId: String, val albumName: String = "") : Screen()
     data class Artist(val artistId: String, val artistName: String = "") : Screen()
     data class Genre(val name: String) : Screen()
     data class PlaylistDetail(val playlistId: String, val playlistName: String = "") : Screen()
+    data class PodcastDetail(val subscriptionId: String) : Screen()
     data object NowPlaying : Screen()
     data object ManageSections : Screen()
 }
@@ -40,7 +42,7 @@ object NavigationState {
             is Screen.Home, is Screen.Albums, is Screen.AllArtists,
             is Screen.Playlists, is Screen.Search, is Screen.Settings,
             is Screen.DeviceSync, is Screen.Starred, is Screen.Genres,
-            is Screen.Radio, is Screen.Browser -> {
+            is Screen.Radio, is Screen.Browser, is Screen.Podcasts -> {
                 stack.clear()
                 stack.add(screen)
             }

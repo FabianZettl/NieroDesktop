@@ -16,6 +16,8 @@ import dev.neiro.desktop.ui.library.ArtistsScreen
 import dev.neiro.desktop.ui.library.GenresScreen
 import dev.neiro.desktop.ui.library.PlaylistDetailScreen
 import dev.neiro.desktop.ui.library.PlaylistsScreen
+import dev.neiro.desktop.ui.library.PodcastDetailScreen
+import dev.neiro.desktop.ui.library.PodcastsScreen
 import dev.neiro.desktop.ui.library.RadioScreen
 import dev.neiro.desktop.ui.library.StarredScreen
 import dev.neiro.desktop.ui.player.MiniPlayer
@@ -124,6 +126,13 @@ fun NeiroApp() {
                         is Screen.Radio -> RadioScreen()
                         is Screen.Browser -> BrowserScreen(
                             onAlbumClick = { NavigationState.navigate(Screen.Album(it.id, it.name)) }
+                        )
+                        is Screen.Podcasts -> PodcastsScreen(
+                            onOpen = { NavigationState.navigate(Screen.PodcastDetail(it.id)) }
+                        )
+                        is Screen.PodcastDetail -> PodcastDetailScreen(
+                            subscriptionId = s.subscriptionId,
+                            onBack = { NavigationState.back() }
                         )
                         is Screen.Genre -> AlbumsScreen(
                             genre = s.name,

@@ -33,7 +33,11 @@ data class DesktopPrefs(
     val deviceSyncPlaylists: Boolean = true,
     val deviceCoverArt: String = "folder",          // "folder" → folder.jpg, "none"
     // Rockbox .scrobbler.log import
-    val scrobblerLogPath: String = ""
+    val scrobblerLogPath: String = "",
+    // Podcasts (client-side: parsed directly from each show's RSS feed, no server support)
+    val podcastSubscriptionsJson: String = "",
+    // Sleep timer: epoch millis when playback should auto-pause; 0 = inactive
+    val sleepTimerEndsAt: Long = 0L
 )
 
 object DesktopPreferences {

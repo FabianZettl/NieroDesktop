@@ -53,12 +53,14 @@ sealed class DesktopSectionItems {
     data class Playlists(val items: List<PlaylistDto>) : DesktopSectionItems()
     // scrobbles keyed by "artist::title" (lowercase) — only for Last.fm sections
     data class Tracks(val items: List<dev.neiro.desktop.data.api.SongDto>, val scrobbles: Map<String, Long> = emptyMap()) : DesktopSectionItems()
+    data class Podcasts(val items: List<Pair<dev.neiro.desktop.data.podcast.PodcastEpisode, dev.neiro.desktop.data.podcast.PodcastSubscription>>) : DesktopSectionItems()
     object Empty : DesktopSectionItems()
     fun isEmpty() = when (this) {
         is Albums    -> items.isEmpty()
         is Artists   -> items.isEmpty()
         is Playlists -> items.isEmpty()
         is Tracks    -> items.isEmpty()
+        is Podcasts  -> items.isEmpty()
         is Empty     -> true
     }
 }
@@ -179,7 +181,9 @@ private suspend fun fetchItems(
     lastFmUsername: String = "",
     lastFmPeriod: String = "1month"
 ): DesktopSectionItems = runCatching {
-    if (config.dataSource == DataSource.LASTFM && lastFmUsername.isNotBlank()) {
+    if (config.contentType == SectionContentType.PODCASTS) {
+        DesktopSectionItems.Podcasts(dev.neiro.desktop.data.podcast.PodcastRepository.getLatestEpisodes(config.size))
+    } else if (config.dataSource == DataSource.LASTFM && lastFmUsername.isNotBlank()) {
         fetchLastFmItems(config, client, lastFmUsername, lastFmPeriod)
     } else {
         when (config.contentType) {
@@ -289,6 +293,10 @@ private fun SectionBlock(section: DesktopSection, client: SubsonicClient?, onAlb
             is DesktopSectionItems.Tracks ->
                 TrackList(items.items, client, items.scrobbles) { song ->
                     AppState.player.playQueue(listOf(song))
+                }
+            is DesktopSectionItems.Podcasts ->
+                PodcastEpisodeShelf(items.items) { episode, sub ->
+                    AppState.player.playUrl(episode.audioUrl, episode.title, artist = sub.title)
                 }
             else -> Unit
         }
@@ -438,6 +446,37 @@ private fun TrackList(
                             modifier = Modifier.padding(start = 60.dp))
                     }
                 }
+            }
+        }
+    }
+}
+
+// ── Podcast episode shelf ────────────────────────────────────────────────────
+
+@Composable
+private fun PodcastEpisodeShelf(
+    items: List<Pair<dev.neiro.desktop.data.podcast.PodcastEpisode, dev.neiro.desktop.data.podcast.PodcastSubscription>>,
+    onClick: (dev.neiro.desktop.data.podcast.PodcastEpisode, dev.neiro.desktop.data.podcast.PodcastSubscription) -> Unit
+) {
+    val palette = LocalNeiroPalette.current
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        items(items, key = { it.first.guid }) { (episode, sub) ->
+            Column(
+                modifier = Modifier.width(170.dp).clickable { onClick(episode, sub) }
+            ) {
+                AsyncImage(
+                    model = episode.imageUrl ?: sub.imageUrl,
+                    contentDescription = episode.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(170.dp).clip(RoundedCornerShape(10.dp)).background(NeiroSurfaceHigh)
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(episode.title, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(sub.title, color = palette.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

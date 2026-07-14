@@ -288,6 +288,7 @@ private fun NavColumn(
         NavItem(Icons.Default.Person,       "Interpreten", activeTab is Screen.AllArtists, accent, isDark, collapsed) { onNavigate(Screen.AllArtists) }
         NavItem(Icons.Default.Category,     "Genres",      activeTab is Screen.Genres,     accent, isDark, collapsed) { onNavigate(Screen.Genres) }
         NavItem(Icons.Default.Radio,        "Radiosender", activeTab is Screen.Radio,      accent, isDark, collapsed) { onNavigate(Screen.Radio) }
+        NavItem(Icons.Default.Podcasts,     "Podcasts",    activeTab is Screen.Podcasts,   accent, isDark, collapsed) { onNavigate(Screen.Podcasts) }
         NavItem(Icons.Default.Usb,          "Gerät",       activeTab is Screen.DeviceSync, accent, isDark, collapsed) { onNavigate(Screen.DeviceSync) }
     }
 }
