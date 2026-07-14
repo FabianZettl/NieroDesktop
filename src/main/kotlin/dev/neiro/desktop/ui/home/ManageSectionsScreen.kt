@@ -220,7 +220,15 @@ private fun SectionCard(
                             label = type.displayName,
                             selected = config.contentType == type,
                             accent = palette.accent,
-                            onClick = { onUpdate { it.copy(contentType = type) } }
+                            onClick = {
+                                onUpdate {
+                                    it.copy(
+                                        contentType = type,
+                                        // Top Tracks only exists as a Last.fm feature here
+                                        dataSource = if (type == SectionContentType.TRACKS) DataSource.LASTFM else it.dataSource
+                                    )
+                                }
+                            }
                         )
                     }
                 }
@@ -276,7 +284,14 @@ private fun SectionCard(
                                 label = if (hasLastFm && isLastFmSort) "⬡ ${sort.displayName}" else sort.displayName,
                                 selected = config.sortType == sort,
                                 accent = palette.accent
-                            ) { onUpdate { it.copy(sortType = sort) } }
+                            ) {
+                                onUpdate {
+                                    it.copy(
+                                        sortType = sort,
+                                        dataSource = if (hasLastFm && isLastFmSort) DataSource.LASTFM else DataSource.SUBSONIC
+                                    )
+                                }
+                            }
                         }
                     }
                     if (hasLastFm) {
@@ -364,7 +379,14 @@ private fun SectionCard(
                                 label = if (hasLastFm && isLastFmSort) "⬡ ${sort.displayName}" else sort.displayName,
                                 selected = config.artistSortType == sort,
                                 accent = palette.accent
-                            ) { onUpdate { it.copy(artistSortType = sort) } }
+                            ) {
+                                onUpdate {
+                                    it.copy(
+                                        artistSortType = sort,
+                                        dataSource = if (hasLastFm && isLastFmSort) DataSource.LASTFM else DataSource.SUBSONIC
+                                    )
+                                }
+                            }
                         }
                     }
                     if (hasLastFm) {

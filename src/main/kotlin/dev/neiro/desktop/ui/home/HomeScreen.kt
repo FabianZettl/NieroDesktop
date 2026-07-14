@@ -51,11 +51,14 @@ sealed class DesktopSectionItems {
     data class Albums(val items: List<AlbumDto>, val scrobbles: Map<String, Long> = emptyMap()) : DesktopSectionItems()
     data class Artists(val items: List<ArtistIndexEntry>, val scrobbles: Map<String, Long> = emptyMap()) : DesktopSectionItems()
     data class Playlists(val items: List<PlaylistDto>) : DesktopSectionItems()
+    // scrobbles keyed by "artist::title" (lowercase) — only for Last.fm sections
+    data class Tracks(val items: List<dev.neiro.desktop.data.api.SongDto>, val scrobbles: Map<String, Long> = emptyMap()) : DesktopSectionItems()
     object Empty : DesktopSectionItems()
     fun isEmpty() = when (this) {
         is Albums    -> items.isEmpty()
         is Artists   -> items.isEmpty()
         is Playlists -> items.isEmpty()
+        is Tracks    -> items.isEmpty()
         is Empty     -> true
     }
 }
@@ -226,6 +229,24 @@ private suspend fun fetchLastFmItems(
             }
             DesktopSectionItems.Artists(matched, scrobblesMap)
         }
+        SectionContentType.TRACKS -> {
+            val topTracks = lfm.getTopTracks(username, period, config.size)
+            val scrobblesMap = topTracks.associate {
+                "${it.artist.name.lowercase()}::${it.name.lowercase()}" to it.playCountLong
+            }
+            val matched = coroutineScope {
+                topTracks.map { lfmTrack ->
+                    async {
+                        val results = client.search(lfmTrack.name).song
+                        results.firstOrNull {
+                            it.title.equals(lfmTrack.name, ignoreCase = true) &&
+                                it.artist?.equals(lfmTrack.artist.name, ignoreCase = true) == true
+                        } ?: results.firstOrNull { it.title.equals(lfmTrack.name, ignoreCase = true) }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            DesktopSectionItems.Tracks(matched, scrobblesMap)
+        }
         else -> DesktopSectionItems.Empty
     }
 }
@@ -265,6 +286,10 @@ private fun SectionBlock(section: DesktopSection, client: SubsonicClient?, onAlb
                     }
                 }
             }
+            is DesktopSectionItems.Tracks ->
+                TrackList(items.items, client, items.scrobbles) { song ->
+                    AppState.player.playQueue(listOf(song))
+                }
             else -> Unit
         }
     }
@@ -350,6 +375,60 @@ private fun AlbumList(
                             val sub = scrobbles[album.name.lowercase()]
                                 ?.let { fmtCount(it) + " scrobbles" }
                                 ?: listOfNotNull(album.artist, album.year?.toString()).joinToString(" · ")
+                            Text(sub, color = palette.textSecondary, fontSize = 12.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (index < slice.lastIndex) {
+                        HorizontalDivider(color = palette.textSecondary.copy(alpha = 0.08f), thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 60.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── Track list (Last.fm Top Tracks) ─────────────────────────────────────────────
+
+@Composable
+private fun TrackList(
+    songs: List<dev.neiro.desktop.data.api.SongDto>,
+    client: SubsonicClient?,
+    scrobbles: Map<String, Long> = emptyMap(),
+    onClick: (dev.neiro.desktop.data.api.SongDto) -> Unit
+) {
+    val palette = LocalNeiroPalette.current
+    val twoCol = songs.size > 6
+    val columns = if (twoCol) 2 else 1
+    val perCol = if (twoCol) (songs.size + 1) / 2 else songs.size
+
+    Row(modifier = Modifier.padding(horizontal = 28.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        repeat(columns) { col ->
+            val slice = songs.drop(col * perCol).take(perCol)
+            Column(modifier = Modifier.weight(1f)) {
+                slice.forEachIndexed { index, song ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onClick(song) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AsyncImage(
+                            model = song.coverArt?.let { client?.coverArtUrl(it) },
+                            contentDescription = song.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(NeiroSurfaceHigh)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(song.title, color = palette.textPrimary, fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val key = "${(song.artist ?: "").lowercase()}::${song.title.lowercase()}"
+                            val sub = scrobbles[key]
+                                ?.let { fmtCount(it) + " scrobbles" }
+                                ?: (song.artist ?: "")
                             Text(sub, color = palette.textSecondary, fontSize = 12.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
