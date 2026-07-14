@@ -214,31 +214,39 @@ private suspend fun fetchLastFmItems(
     return when (config.contentType) {
         SectionContentType.ALBUMS -> {
             // Fetch a buffer beyond config.size since some Last.fm entries won't resolve to a
-            // local album (typos, deluxe/remaster suffixes, artist not tagged the same way) —
-            // mirrors the Android client so both platforms end up with the same 12 albums.
+            // local album (typos, deluxe/remaster suffixes, artist not tagged the same way).
             val topAlbums = lfm.getTopAlbums(username, period, config.size * 3)
             val scrobblesMap = topAlbums.associate { it.name.lowercase() to it.playCountInt.toLong() }
-            val localAlbums = client.getAlbumList("alphabeticalByName", 500)
             fun normalize(s: String) = s.lowercase().trim()
                 .removePrefix("the ")
                 .replace(Regex("\\s*\\(.*?\\)\\s*"), "")
                 .trim()
-            val matched = topAlbums.mapNotNull { lfmAlbum ->
-                val lfmName = lfmAlbum.name
-                val lfmArtist = lfmAlbum.artist.name
-                localAlbums.firstOrNull {
-                    it.name.equals(lfmName, ignoreCase = true) && it.artist?.equals(lfmArtist, ignoreCase = true) == true
-                } ?: localAlbums.firstOrNull {
-                    normalize(it.name) == normalize(lfmName) && it.artist?.let { a -> normalize(a) == normalize(lfmArtist) } == true
-                } ?: localAlbums.firstOrNull {
-                    normalize(it.name) == normalize(lfmName)
-                } ?: localAlbums.firstOrNull {
-                    // Require both sides to be reasonably long before allowing a substring match —
-                    // short names (e.g. "Goo") otherwise false-match as substrings of unrelated titles.
-                    val ln = normalize(it.name)
-                    val rn = normalize(lfmName)
-                    minOf(ln.length, rn.length) >= 6 && (ln.contains(rn) || rn.contains(ln))
-                }
+            val matched = coroutineScope {
+                topAlbums.map { lfmAlbum ->
+                    async {
+                        val lfmName = lfmAlbum.name
+                        val lfmArtist = lfmAlbum.artist.name
+                        // Targeted server-side search rather than a capped local-catalog preload —
+                        // a fixed-size preload (e.g. "first 500 albums alphabetically") silently
+                        // excludes anything past that cutoff in large libraries, so albums whose
+                        // names sort late in the alphabet would never be able to match at all.
+                        val candidates = (client.search(lfmName).album + client.search("$lfmName $lfmArtist").album)
+                            .distinctBy { it.id }
+                        candidates.firstOrNull {
+                            it.name.equals(lfmName, ignoreCase = true) && it.artist?.equals(lfmArtist, ignoreCase = true) == true
+                        } ?: candidates.firstOrNull {
+                            normalize(it.name) == normalize(lfmName) && it.artist?.let { a -> normalize(a) == normalize(lfmArtist) } == true
+                        } ?: candidates.firstOrNull {
+                            normalize(it.name) == normalize(lfmName)
+                        } ?: candidates.firstOrNull {
+                            // Require both sides to be reasonably long before allowing a substring match —
+                            // short names (e.g. "Goo") otherwise false-match as substrings of unrelated titles.
+                            val ln = normalize(it.name)
+                            val rn = normalize(lfmName)
+                            minOf(ln.length, rn.length) >= 6 && (ln.contains(rn) || rn.contains(ln))
+                        }
+                    }
+                }.awaitAll().filterNotNull()
             }.distinctBy { it.id }.take(config.size)
             DesktopSectionItems.Albums(matched, scrobblesMap)
         }
