@@ -165,8 +165,7 @@ object NeiroConnectServer {
         // Push state to all connected WebSocket clients whenever player state changes.
         // Throttle position updates to ~1 s to avoid flooding.
         broadcastJob = scope.launch {
-            AppState.player.state
-                .map { s -> s.copy(positionMs = s.positionMs / 1000 * 1000) }
+            combine(AppState.player.state, AppState.player.positionMs.map { it / 1000 }) { state, posSec -> state to posSec }
                 .distinctUntilChanged()
                 .collect { _ ->
                     val payload = buildStateJson()
@@ -221,7 +220,7 @@ object NeiroConnectServer {
             album      = song.album  ?: "",
             coverArtId = song.coverArt,
             isPlaying  = s.isPlaying,
-            positionMs = s.positionMs,
+            positionMs = AppState.player.positionMs.value,
             durationMs = s.durationMs,
             volume     = s.volume,
             isShuffled = s.isShuffled,

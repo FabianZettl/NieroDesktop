@@ -41,11 +41,12 @@ object MprisService {
         }
 
         val conn = connection ?: return
-        // Push property-change signals whenever playback state changes.
+        // Push property-change signals whenever playback state changes (song/play-pause only —
+        // MPRIS clients poll Position on demand, so we don't need to notify on every tick).
         AppState.player.state
-            .map { Triple(it.currentSong, it.isPlaying, it.positionMs / 1000) }
+            .map { it.currentSong to it.isPlaying }
             .distinctUntilChanged()
-            .onEach { (song, isPlaying, _) ->
+            .onEach { (song, isPlaying) ->
                 runCatching { emitPropertiesChanged(conn, song, isPlaying) }
             }
             .launchIn(scope)
@@ -117,8 +118,7 @@ object MprisService {
         override fun Stop() { if (AppState.player.state.value.isPlaying) AppState.player.togglePlayPause() }
         override fun Play() { if (!AppState.player.state.value.isPlaying) AppState.player.togglePlayPause() }
         override fun Seek(offsetMicros: Long) {
-            val s = AppState.player.state.value
-            AppState.player.seekTo((s.positionMs + offsetMicros / 1000).coerceAtLeast(0))
+            AppState.player.seekTo((AppState.player.positionMs.value + offsetMicros / 1000).coerceAtLeast(0))
         }
         override fun SetPosition(trackId: DBusPath, positionMicros: Long) {
             AppState.player.seekTo(positionMicros / 1000)
@@ -143,7 +143,7 @@ object MprisService {
                 "Shuffle" -> s.isShuffled as A
                 "Metadata" -> buildMetadata(s.currentSong) as A
                 "Volume" -> (s.volume / 100.0) as A
-                "Position" -> (s.positionMs * 1000) as A
+                "Position" -> (AppState.player.positionMs.value * 1000) as A
                 "MinimumRate" -> 1.0 as A
                 "MaximumRate" -> 1.0 as A
                 "CanGoNext" -> true as A
@@ -181,7 +181,7 @@ object MprisService {
                 "Shuffle" to Variant(s.isShuffled),
                 "Metadata" to Variant(buildMetadata(s.currentSong), "a{sv}"),
                 "Volume" to Variant(s.volume / 100.0),
-                "Position" to Variant(s.positionMs * 1000),
+                "Position" to Variant(AppState.player.positionMs.value * 1000),
                 "MinimumRate" to Variant(1.0),
                 "MaximumRate" to Variant(1.0),
                 "CanGoNext" to Variant(true),

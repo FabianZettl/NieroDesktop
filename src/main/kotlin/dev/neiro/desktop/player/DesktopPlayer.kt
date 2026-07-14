@@ -13,7 +13,6 @@ data class PlayerState(
     val queue: List<SongDto> = emptyList(),
     val queueIndex: Int = 0,
     val isPlaying: Boolean = false,
-    val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val volume: Int = 80,
     val isShuffled: Boolean = false,
@@ -24,6 +23,12 @@ class DesktopPlayer {
     private val _state = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = _state
 
+    // Ticks ~4x/sec during playback (VLC's timeChanged) — kept out of PlayerState so it
+    // doesn't force every composable reading playback state to recompose on every tick.
+    // Only the seek bar / lyrics view should collect this.
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs
+
     private var streamUrlProvider: ((String) -> String)? = null
     private val vlcPlayer: AudioPlayerComponent? = runCatching {
         AudioPlayerComponent()
@@ -33,7 +38,7 @@ class DesktopPlayer {
         vlcPlayer?.mediaPlayer()?.events()?.addMediaPlayerEventListener(
             object : MediaPlayerEventAdapter() {
                 override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) {
-                    _state.update { it.copy(positionMs = newTime) }
+                    _positionMs.value = newTime
                 }
                 override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) {
                     if (newLength > 0) _state.update { it.copy(durationMs = newLength) }
@@ -45,7 +50,8 @@ class DesktopPlayer {
                     _state.update { it.copy(isPlaying = false) }
                 }
                 override fun stopped(mediaPlayer: MediaPlayer) {
-                    _state.update { it.copy(isPlaying = false, positionMs = 0L) }
+                    _state.update { it.copy(isPlaying = false) }
+                    _positionMs.value = 0L
                 }
                 override fun finished(mediaPlayer: MediaPlayer) {
                     // Must dispatch off the VLC event thread — calling media().play()
@@ -60,24 +66,25 @@ class DesktopPlayer {
                                 s.repeatMode == 1 -> {
                                     // Repeat one — restart current
                                     shouldPlay = true
-                                    s.copy(positionMs = 0L)
+                                    s
                                 }
                                 s.queueIndex + 1 < s.queue.size -> {
                                     shouldPlay = true
                                     val next = s.queueIndex + 1
-                                    s.copy(queueIndex = next, currentSong = s.queue[next], positionMs = 0L)
+                                    s.copy(queueIndex = next, currentSong = s.queue[next])
                                 }
                                 s.repeatMode == 2 && s.queue.isNotEmpty() -> {
                                     // Repeat all — wrap to start
                                     shouldPlay = true
-                                    s.copy(queueIndex = 0, currentSong = s.queue[0], positionMs = 0L)
+                                    s.copy(queueIndex = 0, currentSong = s.queue[0])
                                 }
                                 else -> {
                                     shouldPlay = false
-                                    s.copy(isPlaying = false, positionMs = 0L)
+                                    s.copy(isPlaying = false)
                                 }
                             }
                         }
+                        _positionMs.value = 0L
                         if (shouldPlay) playCurrentTrack()
                     }.start()
                 }
@@ -98,10 +105,10 @@ class DesktopPlayer {
                 queueIndex = idx,
                 currentSong = songs[idx],
                 isPlaying = true,
-                positionMs = 0L,
                 durationMs = 0L
             )
         }
+        _positionMs.value = 0L
         playCurrentTrack()
     }
 
@@ -117,15 +124,17 @@ class DesktopPlayer {
             if (s.queueIndex + 1 < s.queue.size) {
                 advanced = true
                 val next = s.queueIndex + 1
-                s.copy(queueIndex = next, currentSong = s.queue[next], positionMs = 0L, durationMs = 0L)
+                s.copy(queueIndex = next, currentSong = s.queue[next], durationMs = 0L)
             } else s
         }
-        if (advanced) playCurrentTrack()
+        if (advanced) {
+            _positionMs.value = 0L
+            playCurrentTrack()
+        }
     }
 
     fun playPrev() {
-        val s = _state.value
-        if (s.positionMs > 3000L) {
+        if (_positionMs.value > 3000L) {
             seekTo(0)
             return
         }
@@ -134,10 +143,13 @@ class DesktopPlayer {
             if (cur.queueIndex > 0) {
                 moved = true
                 val prev = cur.queueIndex - 1
-                cur.copy(queueIndex = prev, currentSong = cur.queue[prev], positionMs = 0L, durationMs = 0L)
+                cur.copy(queueIndex = prev, currentSong = cur.queue[prev], durationMs = 0L)
             } else cur
         }
-        if (moved) playCurrentTrack()
+        if (moved) {
+            _positionMs.value = 0L
+            playCurrentTrack()
+        }
     }
 
     /** Moves the track at [from] to [to] within the queue, keeping the currently playing track "current". */
@@ -168,7 +180,7 @@ class DesktopPlayer {
 
     fun seekTo(ms: Long) {
         vlcPlayer?.mediaPlayer()?.controls()?.setTime(ms)
-        _state.update { it.copy(positionMs = ms) }
+        _positionMs.value = ms
     }
 
     fun setVolume(vol: Int) {
@@ -192,10 +204,10 @@ class DesktopPlayer {
                 queue = listOf(fake),
                 queueIndex = 0,
                 isPlaying = true,
-                positionMs = 0L,
                 durationMs = 0L
             )
         }
+        _positionMs.value = 0L
         vlcPlayer?.mediaPlayer()?.media()?.play(url)
     }
 

@@ -1,6 +1,7 @@
 package dev.neiro.desktop
 
 import dev.neiro.desktop.connect.NeiroConnectServer
+import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.api.SubsonicClient
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.player.DesktopPlayer
@@ -13,6 +14,9 @@ import kotlinx.coroutines.flow.StateFlow
 object AppState {
     private val _client = MutableStateFlow<SubsonicClient?>(null)
     val client: StateFlow<SubsonicClient?> = _client
+
+    /** Shared for the whole app lifetime — avoids spinning up a fresh HttpClient/CIO engine per call. */
+    val lastFm = LastFmClient()
 
     val player = DesktopPlayer()
 

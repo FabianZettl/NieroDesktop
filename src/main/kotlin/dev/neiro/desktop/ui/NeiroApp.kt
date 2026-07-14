@@ -1,5 +1,10 @@
 package dev.neiro.desktop.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -99,7 +104,14 @@ fun NeiroApp() {
 
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Box(modifier = Modifier.weight(1f)) {
-                    when (val s = current) {
+                    AnimatedContent(
+                        targetState = current,
+                        transitionSpec = {
+                            fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                        },
+                        label = "screenTransition"
+                    ) { s ->
+                    when (s) {
                         is Screen.Home -> HomeScreen(
                             onAlbumClick  = { NavigationState.navigate(Screen.Album(it.id, it.name)) },
                             onArtistClick = { NavigationState.navigate(Screen.Artist(it.id, it.name)) }
@@ -154,6 +166,7 @@ fun NeiroApp() {
                             playlistId = s.playlistId,
                             onBack = { NavigationState.back() }
                         )
+                    }
                     }
                 }
                 MiniPlayer()

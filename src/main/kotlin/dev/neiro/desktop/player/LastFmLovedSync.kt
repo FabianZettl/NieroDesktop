@@ -1,7 +1,6 @@
 package dev.neiro.desktop.player
 
 import dev.neiro.desktop.AppState
-import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.api.LfmLovedTrack
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -31,9 +30,7 @@ object LastFmLovedSync {
         if (username.isBlank()) return
         val client = AppState.client.value ?: return
 
-        val lfm = LastFmClient()
-        val loved = lfm.getLovedTracks(username)
-        lfm.close()
+        val loved = AppState.lastFm.getLovedTracks(username)
 
         for (track in loved) {
             val match = resolveLocalSong(client, track) ?: continue

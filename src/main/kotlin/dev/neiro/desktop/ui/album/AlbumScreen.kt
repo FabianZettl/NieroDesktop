@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.AlbumDto
-import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.api.SongDto
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
@@ -62,7 +61,7 @@ fun AlbumScreen(
     LaunchedEffect(album?.name, prefs.lastFmUsername) {
         val a = album ?: return@LaunchedEffect
         if (prefs.lastFmUsername.isBlank()) return@LaunchedEffect
-        val lfmInfo = LastFmClient().getAlbumInfo(a.name, a.artist ?: "", prefs.lastFmUsername)
+        val lfmInfo = AppState.lastFm.getAlbumInfo(a.name, a.artist ?: "", prefs.lastFmUsername)
         albumScrobbles = lfmInfo?.userplaycount?.toLongOrNull() ?: 0L
     }
 

@@ -127,7 +127,7 @@ fun BrowserScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AsyncImage(
-                        model = artist.coverArt?.let { client?.coverArtUrl(it) },
+                        model = artist.coverArt?.let { client?.coverArtUrl(it, size = 72) },
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -158,7 +158,7 @@ fun BrowserScreen(
         VerticalDivider(color = dividerColor.copy(alpha = 0.5f), thickness = 0.5.dp)
 
         // ── Right: Albums grouped by year ──────────────────────────────────
-        val byYear = artistAlbums.groupBy { it.year ?: 0 }.toSortedMap()
+        val byYear = remember(artistAlbums) { artistAlbums.groupBy { it.year ?: 0 }.toSortedMap() }
 
         if (loadingAlbums) {
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {

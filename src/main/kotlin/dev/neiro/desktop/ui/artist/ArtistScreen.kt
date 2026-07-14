@@ -59,7 +59,7 @@ fun ArtistScreen(
         loading = false
 
         val name = artist?.name ?: return@LaunchedEffect
-        val lfm = LastFmClient()
+        val lfm = AppState.lastFm
         launch { artistInfo = lfm.getArtistInfo(name, prefs.lastFmUsername) }
         launch {
             // Personal top tracks for this artist: pull the user's overall top 1000 and
@@ -186,13 +186,13 @@ fun ArtistScreen(
                                     modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 8.dp))
                             }
                             item {
-                                val rows = topTracks.chunked(2)
+                                val rows = topTracks.withIndex().chunked(2)
                                 Column(modifier = Modifier.padding(horizontal = 24.dp)) {
                                     rows.forEach { row ->
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            row.forEach { track ->
+                                            row.forEach { (index, track) ->
                                                 TopTrackCell(
-                                                    rank = topTracks.indexOf(track) + 1,
+                                                    rank = index + 1,
                                                     track = track,
                                                     userPlays = track.playCountLong.takeIf { it > 0 },
                                                     palette = palette,
@@ -219,7 +219,7 @@ fun ArtistScreen(
                                 modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 8.dp))
                         }
                         val albumRows = albums.chunked(3)
-                        items(albumRows) { row ->
+                        items(albumRows, key = { it.first().id }) { row ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp)

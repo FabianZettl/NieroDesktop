@@ -1,5 +1,6 @@
 package dev.neiro.desktop.ui.player
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -113,12 +114,14 @@ fun MiniPlayer() {
                             .clickable(onClick = { AppState.player.togglePlayPause() }),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            "Play/Pause",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Crossfade(targetState = playerState.isPlaying, label = "miniPlayPause") { isPlaying ->
+                            Icon(
+                                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                "Play/Pause",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                     IconButton(onClick = { AppState.player.playNext() }) {
                         Icon(
@@ -149,24 +152,32 @@ fun MiniPlayer() {
                 )
             }
 
-            // Progress bar — thin colored line at bottom of pill
+            // Progress bar — thin colored line at bottom of pill. Isolated into its own
+            // composable so the 4x/sec position tick only recomposes this thin box, not
+            // the whole MiniPlayer (art, buttons, volume slider).
             if (playerState.durationMs > 0) {
-                val progress = (playerState.positionMs.toFloat() / playerState.durationMs).coerceIn(0f, 1f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(palette.textSecondary.copy(alpha = 0.15f))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
-                            .background(palette.accent)
-                    )
-                }
+                MiniPlayerProgressBar(durationMs = playerState.durationMs, accent = palette.accent, track = palette.textSecondary.copy(alpha = 0.15f))
             }
         }
+    }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(durationMs: Long, accent: Color, track: Color) {
+    val positionMs by AppState.player.positionMs.collectAsState()
+    val progress = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(3.dp)
+            .background(track)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(progress)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
+                .background(accent)
+        )
     }
 }

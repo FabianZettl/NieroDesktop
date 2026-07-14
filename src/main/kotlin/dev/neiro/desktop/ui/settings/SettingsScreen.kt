@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.connect.NeiroConnectServer
-import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NeiroDivider
@@ -414,9 +413,7 @@ fun SettingsScreen(onDone: () -> Unit) {
                             onClick = {
                                 scope.launch {
                                     lfmConnecting = true; lfmError = null
-                                    val client = LastFmClient()
-                                    val result = client.getSession(lfmToken!!)
-                                    client.close()
+                                    val result = AppState.lastFm.getSession(lfmToken!!)
                                     if (result != null) {
                                         lfmUsername = result.first
                                         lfmSessionKey = result.second
@@ -461,12 +458,10 @@ fun SettingsScreen(onDone: () -> Unit) {
                         onClick = {
                             scope.launch {
                                 lfmConnecting = true; lfmError = null
-                                val client = LastFmClient()
-                                val token = client.getAuthToken()
-                                client.close()
+                                val token = AppState.lastFm.getAuthToken()
                                 if (token != null) {
                                     lfmToken = token
-                                    val url = LastFmClient().authUrl(token)
+                                    val url = AppState.lastFm.authUrl(token)
                                     runCatching {
                                         java.awt.Desktop.getDesktop().browse(java.net.URI(url))
                                     }.onFailure {

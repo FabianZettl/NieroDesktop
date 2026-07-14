@@ -1,5 +1,6 @@
 package dev.neiro.desktop.ui.home
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,7 +37,6 @@ import dev.neiro.desktop.data.api.AlbumDto
 import dev.neiro.desktop.ui.NavigationState
 import dev.neiro.desktop.ui.Screen
 import dev.neiro.desktop.data.api.ArtistIndexEntry
-import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.api.PlaylistDto
 import dev.neiro.desktop.data.api.SubsonicClient
 import dev.neiro.desktop.data.prefs.DesktopPreferences
@@ -169,10 +169,12 @@ fun HomeScreen(
 
         sections.forEach { section ->
             item(key = section.config.id) {
-                when {
-                    section.loading -> ShimmerSection(section.config.title, section.config.layout)
-                    section.items.isEmpty() -> Unit
-                    else -> SectionBlock(section = section, client = client, onAlbumClick = onAlbumClick, onArtistClick = onArtistClick)
+                Crossfade(targetState = section.loading, label = "sectionLoading_${section.config.id}") { loading ->
+                    when {
+                        loading -> ShimmerSection(section.config.title, section.config.layout)
+                        section.items.isEmpty() -> Unit
+                        else -> SectionBlock(section = section, client = client, onAlbumClick = onAlbumClick, onArtistClick = onArtistClick)
+                    }
                 }
             }
         }
@@ -204,13 +206,15 @@ private suspend fun fetchItems(
     }
 }.getOrElse { DesktopSectionItems.Empty }
 
+private val parentheticalSuffixRegex = Regex("\\s*\\(.*?\\)\\s*")
+
 private suspend fun fetchLastFmItems(
     config: HomeSectionConfig,
     client: SubsonicClient,
     username: String,
     period: String
 ): DesktopSectionItems {
-    val lfm = LastFmClient()
+    val lfm = AppState.lastFm
     return when (config.contentType) {
         SectionContentType.ALBUMS -> {
             // Fetch a buffer beyond config.size since some Last.fm entries won't resolve to a
@@ -219,7 +223,7 @@ private suspend fun fetchLastFmItems(
             val scrobblesMap = topAlbums.associate { it.name.lowercase() to it.playCountInt.toLong() }
             fun normalize(s: String) = s.lowercase().trim()
                 .removePrefix("the ")
-                .replace(Regex("\\s*\\(.*?\\)\\s*"), "")
+                .replace(parentheticalSuffixRegex, "")
                 .trim()
             val matched = coroutineScope {
                 topAlbums.map { lfmAlbum ->
@@ -418,7 +422,7 @@ private fun AlbumList(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
-                            model = album.coverArt?.let { client?.coverArtUrl(it) },
+                            model = album.coverArt?.let { client?.coverArtUrl(it, size = 96) },
                             contentDescription = album.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(NeiroSurfaceHigh)
@@ -471,7 +475,7 @@ private fun TrackList(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
-                            model = song.coverArt?.let { client?.coverArtUrl(it) },
+                            model = song.coverArt?.let { client?.coverArtUrl(it, size = 96) },
                             contentDescription = song.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(NeiroSurfaceHigh)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -80,17 +81,17 @@ fun SearchScreen(
                     item {
                         SectionHeader("Songs")
                     }
-                    items(r.song) { song ->
+                    itemsIndexed(r.song, key = { _, song -> song.id }) { index, song ->
                         SongRow(song = song, client = client?.let { c ->
                             { id -> c.coverArtUrl(id) }
                         }) {
-                            AppState.player.playQueue(r.song, r.song.indexOf(song))
+                            AppState.player.playQueue(r.song, index)
                         }
                     }
                 }
                 if (r.album.isNotEmpty()) {
                     item { SectionHeader("Albums") }
-                    items(r.album) { album ->
+                    items(r.album, key = { it.id }) { album ->
                         val coverUrl = album.coverArt?.let { client?.coverArtUrl(it) }
                         SearchResultRow(
                             imageUrl = coverUrl,
@@ -102,7 +103,7 @@ fun SearchScreen(
                 }
                 if (r.artist.isNotEmpty()) {
                     item { SectionHeader("Artists") }
-                    items(r.artist) { artist ->
+                    items(r.artist, key = { it.id }) { artist ->
                         val coverUrl = artist.coverArt?.let { client?.coverArtUrl(it) }
                         SearchResultRow(
                             imageUrl = coverUrl,

@@ -74,7 +74,7 @@ fun LibraryScreen(onAlbumClick: (AlbumDto) -> Unit = {}) {
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            items(albums) { album ->
+            items(albums, key = { it.id }) { album ->
                 AlbumGridItem(album = album, coverUrl = album.coverArt?.let { client?.coverArtUrl(it) }) {
                     onAlbumClick(album)
                 }

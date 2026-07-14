@@ -23,12 +23,12 @@ fun handleGlobalKeyEvent(event: KeyEvent): Boolean {
         Key.Spacebar -> { player.togglePlayPause(); true }
         Key.DirectionLeft -> {
             if (event.isCtrlPressed) player.playPrev()
-            else player.seekTo((player.state.value.positionMs - 10_000).coerceAtLeast(0))
+            else player.seekTo((player.positionMs.value - 10_000).coerceAtLeast(0))
             true
         }
         Key.DirectionRight -> {
             if (event.isCtrlPressed) player.playNext()
-            else player.seekTo((player.state.value.positionMs + 10_000).coerceAtMost(player.state.value.durationMs))
+            else player.seekTo((player.positionMs.value + 10_000).coerceAtMost(player.state.value.durationMs))
             true
         }
         Key.DirectionUp -> { player.setVolume(player.state.value.volume + 5); true }

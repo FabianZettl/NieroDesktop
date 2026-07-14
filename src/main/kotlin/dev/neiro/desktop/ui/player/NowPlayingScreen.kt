@@ -1,6 +1,11 @@
 package dev.neiro.desktop.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -21,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +53,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     val palette     = LocalNeiroPalette.current
     val isDark      = LocalNeiroDarkMode.current
     val playerState by AppState.player.state.collectAsState()
+    val positionMs  by AppState.player.positionMs.collectAsState()
     val client      by AppState.client.collectAsState()
     val prefs       by DesktopPreferences.prefs.collectAsState()
     val scope       = rememberCoroutineScope()
@@ -148,17 +155,20 @@ fun NowPlayingScreen(onBack: () -> Unit) {
 
             Spacer(Modifier.weight(0.5f))
 
-            // Album art
-            AsyncImage(
-                model = coverUrl,
-                contentDescription = song?.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(300.dp)
-                    .shadow(32.dp, RoundedCornerShape(20.dp))
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(NeiroSurfaceHigh)
-            )
+            // Album art — crossfades between covers on track change
+            Crossfade(targetState = coverUrl, label = "coverArt", modifier = Modifier
+                .size(300.dp)
+                .shadow(32.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .background(NeiroSurfaceHigh)
+            ) { url ->
+                AsyncImage(
+                    model = url,
+                    contentDescription = song?.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
             Spacer(Modifier.height(28.dp))
 
@@ -211,8 +221,20 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 }
 
                 if (canStar) {
+                    var justToggled by remember { mutableStateOf(false) }
+                    val scale by animateFloatAsState(
+                        targetValue = if (justToggled) 1.3f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        finishedListener = { if (it > 1f) justToggled = false },
+                        label = "favoriteScale"
+                    )
+                    val tint by animateColorAsState(
+                        if (isStarred) palette.accent else palette.textSecondary,
+                        label = "favoriteTint"
+                    )
                     IconButton(onClick = {
                         val s = song ?: return@IconButton
+                        justToggled = true
                         scope.launch {
                             isStarred = dev.neiro.desktop.data.FavoritesManager.toggleTrackFavorite(s, isStarred)
                         }
@@ -220,8 +242,8 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                         Icon(
                             if (isStarred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             "Favorit",
-                            tint = if (isStarred) palette.accent else palette.textSecondary,
-                            modifier = Modifier.size(22.dp)
+                            tint = tint,
+                            modifier = Modifier.size(22.dp).graphicsLayer(scaleX = scale, scaleY = scale)
                         )
                     }
                 }
@@ -261,7 +283,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
 
             // Seek bar
             val progress = if (playerState.durationMs > 0)
-                (playerState.positionMs.toFloat() / playerState.durationMs).coerceIn(0f, 1f)
+                (positionMs.toFloat() / playerState.durationMs).coerceIn(0f, 1f)
             else 0f
 
             Slider(
@@ -275,7 +297,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 )
             )
             Row(Modifier.fillMaxWidth()) {
-                Text(formatMs(playerState.positionMs), color = palette.textSecondary, fontSize = 11.sp)
+                Text(formatMs(positionMs), color = palette.textSecondary, fontSize = 11.sp)
                 Spacer(Modifier.weight(1f))
                 Text(formatMs(playerState.durationMs), color = palette.textSecondary, fontSize = 11.sp)
             }
@@ -305,12 +327,14 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                     modifier = Modifier.size(58.dp),
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.textPrimary)
                 ) {
-                    Icon(
-                        if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        "Play/Pause",
-                        tint = if (isDark) Color.Black else Color.White,
-                        modifier = Modifier.size(32.dp)
-                    )
+                    Crossfade(targetState = playerState.isPlaying, label = "playPause") { isPlaying ->
+                        Icon(
+                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            "Play/Pause",
+                            tint = if (isDark) Color.Black else Color.White,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
                 }
                 IconButton(
                     onClick = { AppState.player.playNext() },
@@ -385,7 +409,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                         { id: String -> c.coverArtUrl(id) }
                     })
                 NowPlayingTab.LYRICS ->
-                    if (lyrics != null) LyricsContent(lyrics!!, playerState.positionMs, palette.accent, palette.textPrimary, palette.textSecondary)
+                    if (lyrics != null) LyricsContent(lyrics!!, positionMs, palette.accent, palette.textPrimary, palette.textSecondary)
                 NowPlayingTab.SIMILAR ->
                     SimilarContent(similarSongs, client?.let { c -> { id: String -> c.coverArtUrl(id) } })
             }

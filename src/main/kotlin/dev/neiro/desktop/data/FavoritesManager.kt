@@ -1,7 +1,6 @@
 package dev.neiro.desktop.data
 
 import dev.neiro.desktop.AppState
-import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.api.SongDto
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 
@@ -25,10 +24,9 @@ object FavoritesManager {
 
         val sessionKey = DesktopPreferences.prefs.value.lastFmSessionKey
         if (sessionKey.isNotBlank()) {
-            val lfm = LastFmClient()
+            val lfm = AppState.lastFm
             if (currentlyStarred) lfm.unloveTrack(song.title, song.artist ?: "", sessionKey)
             else lfm.loveTrack(song.title, song.artist ?: "", sessionKey)
-            lfm.close()
         }
         return !currentlyStarred
     }
