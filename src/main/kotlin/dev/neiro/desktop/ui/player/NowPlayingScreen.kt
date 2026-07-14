@@ -63,10 +63,15 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     LaunchedEffect(song?.id) {
         lyrics = null
         similarSongs = emptyList()
-        val id = song?.id ?: return@LaunchedEffect
+        val s  = song ?: return@LaunchedEffect
         val c  = client  ?: return@LaunchedEffect
-        lyrics = c.getLyrics(id)
-        similarSongs = c.getSimilarSongs(id)
+        lyrics = c.getLyrics(s.id)
+            ?: dev.neiro.desktop.data.api.LrcLibClient().let { lrclib ->
+                val result = lrclib.getLyrics(s.title, s.artist ?: "", s.album, s.duration)
+                lrclib.close()
+                result
+            }
+        similarSongs = c.getSimilarSongs(s.id)
     }
 
     // Subtle gradient background from palette
