@@ -213,19 +213,33 @@ private suspend fun fetchLastFmItems(
     val lfm = LastFmClient()
     return when (config.contentType) {
         SectionContentType.ALBUMS -> {
-            val topAlbums = lfm.getTopAlbums(username, period, config.size)
+            // Fetch a buffer beyond config.size since some Last.fm entries won't resolve to a
+            // local album (typos, deluxe/remaster suffixes, artist not tagged the same way) —
+            // mirrors the Android client so both platforms end up with the same 12 albums.
+            val topAlbums = lfm.getTopAlbums(username, period, config.size * 3)
             val scrobblesMap = topAlbums.associate { it.name.lowercase() to it.playCountInt.toLong() }
-            val matched = coroutineScope {
-                topAlbums.map { lfmAlbum ->
-                    async {
-                        client.search(lfmAlbum.name).album.firstOrNull {
-                            it.name.equals(lfmAlbum.name, ignoreCase = true)
-                        } ?: client.search("${lfmAlbum.name} ${lfmAlbum.artist.name}").album.firstOrNull {
-                            it.name.equals(lfmAlbum.name, ignoreCase = true)
-                        }
-                    }
-                }.awaitAll().filterNotNull()
-            }
+            val localAlbums = client.getAlbumList("alphabeticalByName", 500)
+            fun normalize(s: String) = s.lowercase().trim()
+                .removePrefix("the ")
+                .replace(Regex("\\s*\\(.*?\\)\\s*"), "")
+                .trim()
+            val matched = topAlbums.mapNotNull { lfmAlbum ->
+                val lfmName = lfmAlbum.name
+                val lfmArtist = lfmAlbum.artist.name
+                localAlbums.firstOrNull {
+                    it.name.equals(lfmName, ignoreCase = true) && it.artist?.equals(lfmArtist, ignoreCase = true) == true
+                } ?: localAlbums.firstOrNull {
+                    normalize(it.name) == normalize(lfmName) && it.artist?.let { a -> normalize(a) == normalize(lfmArtist) } == true
+                } ?: localAlbums.firstOrNull {
+                    normalize(it.name) == normalize(lfmName)
+                } ?: localAlbums.firstOrNull {
+                    // Require both sides to be reasonably long before allowing a substring match —
+                    // short names (e.g. "Goo") otherwise false-match as substrings of unrelated titles.
+                    val ln = normalize(it.name)
+                    val rn = normalize(lfmName)
+                    minOf(ln.length, rn.length) >= 6 && (ln.contains(rn) || rn.contains(ln))
+                }
+            }.distinctBy { it.id }.take(config.size)
             DesktopSectionItems.Albums(matched, scrobblesMap)
         }
         SectionContentType.ARTISTS -> {
