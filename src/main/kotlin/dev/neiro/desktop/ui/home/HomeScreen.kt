@@ -3,10 +3,13 @@ package dev.neiro.desktop.ui.home
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -19,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +42,7 @@ import dev.neiro.desktop.data.api.SubsonicClient
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -303,6 +309,21 @@ private fun SectionBlock(section: DesktopSection, client: SubsonicClient?, onAlb
     }
 }
 
+// ── Mouse-wheel horizontal scrolling ────────────────────────────────────────
+// LazyRow doesn't scroll on a plain vertical mouse-wheel by default on desktop —
+// redirect wheel deltas (or trackpad horizontal deltas) into the list's scroll.
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun Modifier.horizontalWheelScroll(state: LazyListState, scope: CoroutineScope): Modifier =
+    onPointerEvent(PointerEventType.Scroll) { event ->
+        val change = event.changes.first()
+        val delta = change.scrollDelta
+        val amount = if (delta.x != 0f) delta.x else delta.y
+        if (amount != 0f) {
+            scope.launch { state.scrollBy(amount * 60f) }
+            change.consume()
+        }
+    }
+
 // ── Album shelf ───────────────────────────────────────────────────────────────
 
 @Composable
@@ -314,7 +335,11 @@ private fun AlbumShelf(
     scrobbles: Map<String, Long> = emptyMap(),
     onClick: (AlbumDto) -> Unit
 ) {
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     LazyRow(
+        state = listState,
+        modifier = Modifier.horizontalWheelScroll(listState, scope),
         contentPadding = PaddingValues(horizontal = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -459,7 +484,11 @@ private fun PodcastEpisodeShelf(
     onClick: (dev.neiro.desktop.data.podcast.PodcastEpisode, dev.neiro.desktop.data.podcast.PodcastSubscription) -> Unit
 ) {
     val palette = LocalNeiroPalette.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     LazyRow(
+        state = listState,
+        modifier = Modifier.horizontalWheelScroll(listState, scope),
         contentPadding = PaddingValues(horizontal = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -532,7 +561,11 @@ private fun fmtCount(n: Long) = when {
 @Composable
 private fun ArtistShelf(artists: List<ArtistIndexEntry>, client: SubsonicClient?, scrobbles: Map<String, Long> = emptyMap(), onClick: (ArtistIndexEntry) -> Unit = {}) {
     val palette = LocalNeiroPalette.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     LazyRow(
+        state = listState,
+        modifier = Modifier.horizontalWheelScroll(listState, scope),
         contentPadding = PaddingValues(horizontal = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -568,7 +601,11 @@ private fun PlaylistShelf(
     onClick: (PlaylistDto) -> Unit
 ) {
     val palette = LocalNeiroPalette.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     LazyRow(
+        state = listState,
+        modifier = Modifier.horizontalWheelScroll(listState, scope),
         contentPadding = PaddingValues(horizontal = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
