@@ -63,6 +63,10 @@ dependencies {
 
     // Haze — liquid glass blur (Compose Multiplatform)
     implementation("dev.chrisbanes.haze:haze:1.5.1")
+
+    // MPRIS (Linux media keys / system notification controls) over D-Bus
+    implementation("com.github.hypfvieh:dbus-java-core:5.1.1")
+    implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.1.1")
 }
 
 compose.desktop {
