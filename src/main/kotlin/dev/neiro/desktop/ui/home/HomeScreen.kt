@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -87,8 +88,10 @@ fun HomeScreen(
     var sections by remember(configs) {
         mutableStateOf(configs.map { DesktopSection(it) })
     }
+    var refreshTick by remember { mutableStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(client, configs, prefs.lastFmUsername) {
+    LaunchedEffect(client, configs, prefs.lastFmUsername, refreshTick) {
         val c = client ?: return@LaunchedEffect
         sections = configs.map { DesktopSection(it) } // reset to loading state
         val mutex = Mutex()
@@ -102,6 +105,7 @@ fun HomeScreen(
                 }
             }
         }
+        refreshing = false
     }
 
     LazyColumn(
@@ -122,6 +126,25 @@ fun HomeScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
+                IconButton(
+                    onClick = { refreshing = true; refreshTick++ },
+                    enabled = !refreshing
+                ) {
+                    if (refreshing) {
+                        CircularProgressIndicator(
+                            color = palette.textSecondary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = "Neu laden (Last.fm-Daten)",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 IconButton(onClick = { NavigationState.navigate(Screen.ManageSections) }) {
                     Icon(
                         Icons.Default.Edit,
