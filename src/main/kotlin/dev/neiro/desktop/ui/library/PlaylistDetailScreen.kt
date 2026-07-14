@@ -25,7 +25,7 @@ import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.PlaylistDto
 import dev.neiro.desktop.data.api.SongDto
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
+import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
 
 @Composable
 fun PlaylistDetailScreen(
@@ -72,7 +72,7 @@ fun PlaylistDetailScreen(
                         .size(160.dp)
                         .shadow(16.dp, RoundedCornerShape(16.dp))
                         .clip(RoundedCornerShape(16.dp))
-                        .background(NieroSurfaceHigh)
+                        .background(NeiroSurfaceHigh)
                 )
             } else {
                 Box(
@@ -193,7 +193,7 @@ private fun PlaylistTrackRow(index: Int, song: SongDto, onClick: () -> Unit) {
             modifier = Modifier
                 .size(36.dp)
                 .clip(RoundedCornerShape(5.dp))
-                .background(NieroSurfaceHigh)
+                .background(NeiroSurfaceHigh)
         )
         Spacer(Modifier.width(10.dp))
 

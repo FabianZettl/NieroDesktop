@@ -21,7 +21,7 @@ import coil3.compose.AsyncImage
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.PlaylistDto
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
+import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
 import kotlinx.coroutines.launch
 
 @Composable
@@ -92,7 +92,7 @@ private fun PlaylistCard(playlist: PlaylistDto, coverUrl: String?, onClick: () -
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(12.dp))
-                .background(NieroSurfaceHigh)
+                .background(NeiroSurfaceHigh)
         )
         Spacer(Modifier.height(8.dp))
         Text(

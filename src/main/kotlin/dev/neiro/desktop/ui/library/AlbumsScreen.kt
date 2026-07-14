@@ -21,7 +21,7 @@ import coil3.compose.AsyncImage
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.AlbumDto
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
+import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
 
 @Composable
 fun AlbumsScreen(genre: String? = null, onAlbumClick: (AlbumDto) -> Unit = {}) {
@@ -101,7 +101,7 @@ private fun AlbumGridItem(album: AlbumDto, coverUrl: String?, onClick: () -> Uni
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(NieroSurfaceHigh)
+                .background(NeiroSurfaceHigh)
         )
         Spacer(Modifier.height(6.dp))
         Text(album.name, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium,

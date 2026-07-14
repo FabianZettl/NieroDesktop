@@ -23,7 +23,7 @@ import coil3.compose.AsyncImage
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.ArtistIndexEntry
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
+import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
 
 @Composable
 fun ArtistsScreen(onArtistClick: (ArtistIndexEntry) -> Unit = {}) {
@@ -73,7 +73,7 @@ fun ArtistsScreen(onArtistClick: (ArtistIndexEntry) -> Unit = {}) {
                         modifier = Modifier
                             .size(120.dp)
                             .clip(CircleShape)
-                            .background(NieroSurfaceHigh)
+                            .background(NeiroSurfaceHigh)
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(

@@ -53,7 +53,7 @@ data class CastPayload(
 
 // ── Server ────────────────────────────────────────────────────────────────────
 
-object NieroConnectServer {
+object NeiroConnectServer {
     private var server: EmbeddedServer<*, *>? = null
     private var broadcastJob: Job? = null
 

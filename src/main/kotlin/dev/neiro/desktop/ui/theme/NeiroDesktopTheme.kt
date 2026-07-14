@@ -10,18 +10,18 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 data class NeiroPalette(
-    val background: Color = NieroBackground,
-    val surface: Color = NieroSurface,
-    val accent: Color = NieroAccent,
-    val textPrimary: Color = NieroTextPrimary,
-    val textSecondary: Color = NieroTextSecondary
+    val background: Color = NeiroBackground,
+    val surface: Color = NeiroSurface,
+    val accent: Color = NeiroAccent,
+    val textPrimary: Color = NeiroTextPrimary,
+    val textSecondary: Color = NeiroTextSecondary
 )
 
 val LocalNeiroPalette = staticCompositionLocalOf { NeiroPalette() }
 val LocalNeiroDarkMode = staticCompositionLocalOf { true }
 
 @Composable
-fun NieroDesktopTheme(
+fun NeiroDesktopTheme(
     palette: NeiroPalette = NeiroPalette(),
     isDark: Boolean = true,
     content: @Composable () -> Unit
@@ -35,8 +35,8 @@ fun NieroDesktopTheme(
     val animated = NeiroPalette(bg, surf, acc, tp, ts)
 
     // Keep divider consistent with mode
-    val divider = if (isDark) NieroDivider else NieroDividerLight
-    val surfHigh = if (isDark) NieroSurfaceHigh else NieroSurfaceHighLight
+    val divider = if (isDark) NeiroDivider else NeiroDividerLight
+    val surfHigh = if (isDark) NeiroSurfaceHigh else NeiroSurfaceHighLight
 
     val colorScheme = if (isDark) {
         darkColorScheme(
@@ -76,7 +76,7 @@ fun NieroDesktopTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = NieroTypography,
+            typography = NeiroTypography,
             content = content
         )
     }

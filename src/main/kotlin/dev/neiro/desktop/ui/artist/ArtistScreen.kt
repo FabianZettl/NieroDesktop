@@ -30,7 +30,7 @@ import dev.neiro.desktop.data.api.LfmTrack
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NeiroPalette
-import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
+import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
 import dev.neiro.desktop.ui.theme.extractPalette
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -233,7 +233,7 @@ fun ArtistScreen(
                                             model = coverUrl, contentDescription = album.name,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxWidth().aspectRatio(1f)
-                                                .clip(RoundedCornerShape(8.dp)).background(NieroSurfaceHigh)
+                                                .clip(RoundedCornerShape(8.dp)).background(NeiroSurfaceHigh)
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Text(album.name, color = palette.textPrimary, fontSize = 13.sp,

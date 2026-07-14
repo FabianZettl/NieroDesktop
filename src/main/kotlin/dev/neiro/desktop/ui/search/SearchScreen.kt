@@ -23,32 +23,34 @@ import coil3.compose.AsyncImage
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.SearchResult
 import dev.neiro.desktop.data.api.SongDto
+import dev.neiro.desktop.ui.NavigationState
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-import dev.neiro.desktop.ui.theme.NieroDivider
-import dev.neiro.desktop.ui.theme.NieroSurface
-import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
+import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun SearchScreen(onAlbumClick: (dev.neiro.desktop.data.api.AlbumDto) -> Unit = {}) {
+fun SearchScreen(
+    onAlbumClick: (dev.neiro.desktop.data.api.AlbumDto) -> Unit = {},
+    onArtistClick: (dev.neiro.desktop.data.api.ArtistDto) -> Unit = {}
+) {
     val palette = LocalNeiroPalette.current
     val client by AppState.client.collectAsState()
     val scope = rememberCoroutineScope()
 
-    var query by remember { mutableStateOf("") }
+    val query = NavigationState.searchQuery
     var result by remember { mutableStateOf<SearchResult?>(null) }
     var loading by remember { mutableStateOf(false) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
 
-    fun search(q: String) {
+    LaunchedEffect(query) {
         searchJob?.cancel()
-        if (q.isBlank()) { result = null; return }
+        if (query.isBlank()) { result = null; return@LaunchedEffect }
         searchJob = scope.launch {
-            delay(300)
+            delay(200)
             loading = true
-            result = client?.search(q)
+            result = client?.search(query)
             loading = false
         }
     }
@@ -57,33 +59,14 @@ fun SearchScreen(onAlbumClick: (dev.neiro.desktop.data.api.AlbumDto) -> Unit = {
         modifier = Modifier.fillMaxSize().background(palette.background)
     ) {
         Text(
-            text = "Search",
+            text = if (query.isBlank()) "Suchen" else "Ergebnisse f\u00fcr \u201e$query\u201c",
             color = palette.textPrimary,
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 24.dp, top = 28.dp, bottom = 16.dp)
         )
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it; search(it) },
-            placeholder = { Text("Songs, albums, artists…", color = palette.textSecondary) },
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = palette.textSecondary) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = palette.accent,
-                unfocusedBorderColor = NieroDivider,
-                focusedTextColor = palette.textPrimary,
-                unfocusedTextColor = palette.textPrimary,
-                cursorColor = palette.accent,
-                focusedContainerColor = NieroSurface,
-                unfocusedContainerColor = NieroSurface
-            ),
-            shape = RoundedCornerShape(12.dp),
-            singleLine = true
-        )
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
 
         if (loading) {
             Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
@@ -126,7 +109,7 @@ fun SearchScreen(onAlbumClick: (dev.neiro.desktop.data.api.AlbumDto) -> Unit = {
                             title = artist.name,
                             subtitle = "${artist.albumCount} albums",
                             roundImage = true
-                        ) {}
+                        ) { onArtistClick(artist) }
                     }
                 }
             }
@@ -161,7 +144,7 @@ private fun SongRow(song: SongDto, client: ((String) -> String)?, onClick: () ->
             model = coverUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(NieroSurfaceHigh)
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(NeiroSurfaceHigh)
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -203,7 +186,7 @@ private fun SearchResultRow(
             model = imageUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(44.dp).clip(shape).background(NieroSurfaceHigh)
+            modifier = Modifier.size(44.dp).clip(shape).background(NeiroSurfaceHigh)
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

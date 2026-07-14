@@ -2,7 +2,9 @@
 build/
 *.class
 *.jar
+!gradle/wrapper/gradle-wrapper.jar
 *.bin
 .idea/
 local.properties
 .kotlin/
+.claude/

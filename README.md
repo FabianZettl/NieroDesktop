@@ -25,6 +25,7 @@
 - Animated transitions between palettes on track change
 - Full light / dark mode toggle in settings
 - When browsing an album or artist, the sidebar and chrome pick up that artwork's colors
+- Or pin a fixed accent color instead — preset swatches or any hex value, in Settings → Appearance
 
 ### 🎵 Playback
 - Streams directly from your OpenSubsonic/Navidrome server — no downloads, no local library
@@ -56,6 +57,8 @@
 - Albums, Artists, Playlists — all paginated and searchable
 - Artist detail: biography, top tracks with your personal scrobble counts, album grid
 - Album detail: full track list, total duration, play count, scrobbles badge
+- **Browser**: iTunes-style artist/album browser with keyboard typeahead jump-to-artist and inline expandable tracklists, grouped by year
+- Collapsible sidebar with search built in, and a dedicated queue panel next to the player showing the current track's format/bitrate/genre
 
 ### 📱 QR Sync with Mobile
 - Generate a QR code in settings → scan with the Neiro Android app
@@ -82,14 +85,22 @@ The desktop app includes a full sync engine for Rockbox DAPs (and any mounted fo
 | Cover art | Save as `folder.jpg` per album directory |
 
 **How it works:**
-1. The engine pages through your entire Subsonic library (all albums → all tracks)
-2. Each track's destination path is computed from the folder template and file extension
-3. Files already on the device are skipped (safe to re-run after partial sync)
-4. Transcoding is handled server-side by Subsonic's `stream?format=mp3&maxBitRate=192` — no local FFmpeg required
-5. After music sync, all Subsonic playlists are written as M3U with relative paths (directly playable by Rockbox)
-6. A live progress bar shows: `current track · N/total · ✓synced · ⤳skipped · ✗errors`
+1. The engine pages through your entire Subsonic library (all albums → all tracks), fetching album metadata with bounded concurrency for speed
+2. `{albumArtist}` is resolved once per album from the album's own artist field — never per track — so a record can't scatter across multiple artist folders because of inconsistent tags
+3. Each track's destination path is computed from the folder template and file extension; downloads run with bounded concurrency too
+4. A sync manifest tracks which format/bitrate each file was last synced with, so changing your conversion settings correctly re-syncs the affected files instead of silently skipping them — or force a full re-sync with one checkbox
+5. Transcoding is handled server-side by Subsonic's `stream?format=ogg&maxBitRate=192` — no local FFmpeg required
+6. After music sync, all Subsonic playlists are written as M3U with relative paths (directly playable by Rockbox)
+7. A live progress bar shows: `current track · N/total · ✓synced · ⤳skipped · ✗errors`
 
-> **Tip for Rockbox users:** set the folder template to `{artist}/{album}/{track:02d} - {title}` (the default), enable "Save as folder.jpg", and pick MP3 192 kbps or OGG 192 kbps for best device compatibility and storage efficiency.
+> **Tip for Rockbox devices with limited/uncertain codec support (e.g. Innioasis Y1):** OGG Vorbis is the safest universally-compatible lossy format — Opus isn't reliably supported by every stock DAP firmware, even where Rockbox itself would play it fine.
+
+### 📻 Rockbox Scrobble Import
+Rockbox writes offline plays to a `.scrobbler.log` file at the device root. Neiro can import it directly:
+- Auto-detects the log path from your configured device path
+- Parses the standard AUDIOSCROBBLER format, skipping tracks Rockbox marked as skipped (rating `S`)
+- Submits in batches of 50 to Last.fm
+- Only clears/archives the log once every entry is confirmed submitted — a partial failure leaves it untouched so nothing is lost on retry
 
 ---
 
@@ -118,16 +129,27 @@ The desktop app includes a full sync engine for Rockbox DAPs (and any mounted fo
 
 ### Run from source
 ```bash
-git clone https://github.com/FabianZettl/NieroDesktop.git
-cd NieroDesktop
+git clone https://github.com/FabianZettl/NeiroDesktop.git
+cd NeiroDesktop
 ./gradlew run
 ```
 
 ### Build distributable (Linux AppImage + .deb)
 ```bash
-./gradlew packageAppImage   # → build/compose/binaries/main/app/neiro/
-./gradlew packageDeb        # → build/compose/binaries/main/deb/
+./gradlew createDistributable   # → build/compose/binaries/main/app/neiro/
+./gradlew packageAppImage       # → build/compose/binaries/main/appimage/
+./gradlew packageDeb            # → build/compose/binaries/main/deb/
 ```
+
+### Last.fm API credentials (optional)
+Last.fm integration (scrobbling, top charts, love/unlove) needs your own free API key — the project doesn't ship one. Create one at [last.fm/api/account/create](https://www.last.fm/api/account/create), then either:
+- set env vars `NEIRO_LASTFM_API_KEY` / `NEIRO_LASTFM_API_SECRET`, or
+- create `~/.config/neiro/lastfm.properties`:
+  ```properties
+  apiKey=your-api-key
+  apiSecret=your-api-secret
+  ```
+Without this, the app runs fine — Last.fm features are just unavailable.
 
 ### First launch
 On first launch the setup screen prompts for server URL, username, and password. Credentials are stored locally at `~/.config/neiro/prefs.json`. Last.fm login is optional and configured separately in Settings.

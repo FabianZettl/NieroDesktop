@@ -26,7 +26,7 @@ import dev.neiro.desktop.ui.NavigationState
 import dev.neiro.desktop.ui.Screen
 import dev.neiro.desktop.ui.theme.LocalNeiroDarkMode
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
+import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
 
 @Composable
 fun MiniPlayer() {
@@ -73,7 +73,7 @@ fun MiniPlayer() {
                         .size(44.dp)
                         .shadow(4.dp, RoundedCornerShape(8.dp))
                         .clip(RoundedCornerShape(8.dp))
-                        .background(NieroSurfaceHigh)
+                        .background(NeiroSurfaceHigh)
                 )
                 Spacer(Modifier.width(12.dp))
 

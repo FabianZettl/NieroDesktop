@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.sp
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.sync.DeviceSyncEngine
+import dev.neiro.desktop.sync.ScrobbleImportEngine
+import dev.neiro.desktop.sync.ScrobbleImportProgress
 import dev.neiro.desktop.sync.SyncProgress
 import dev.neiro.desktop.ui.theme.LocalNeiroDarkMode
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
@@ -35,6 +37,7 @@ fun DeviceSyncScreen() {
     val prefs    by DesktopPreferences.prefs.collectAsState()
     val progress by DeviceSyncEngine.progress.collectAsState()
     val client   by AppState.client.collectAsState()
+    var forceResync by remember { mutableStateOf(false) }
 
     val cardBg     = if (isDark) palette.surface.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.82f)
     val cardBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
@@ -182,6 +185,23 @@ fun DeviceSyncScreen() {
                         }
                     }
                 }
+
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = forceResync,
+                        onCheckedChange = { forceResync = it },
+                        colors = CheckboxDefaults.colors(checkedColor = palette.accent)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Column {
+                        Text("Force re-sync all tracks", color = palette.textPrimary, fontSize = 13.sp)
+                        Text(
+                            "Re-downloads everything with current settings, even if already on the device — use after changing format/bitrate",
+                            color = palette.textSecondary.copy(alpha = 0.55f), fontSize = 11.sp
+                        )
+                    }
+                }
             }
 
             // ── Playlists ─────────────────────────────────────────────────────
@@ -223,6 +243,131 @@ fun DeviceSyncScreen() {
                 }
             }
 
+            // ── Rockbox scrobbles ─────────────────────────────────────────────
+            SyncCard(cardBg, cardBorder) {
+                SyncGroupLabel("Rockbox Scrobbles")
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Import plays from Rockbox's .scrobbler.log and send them to Last.fm.",
+                    color = palette.textSecondary, fontSize = 12.sp
+                )
+                Spacer(Modifier.height(10.dp))
+
+                val guessedLogPath = remember(prefs.devicePath) {
+                    java.io.File(prefs.devicePath).parentFile
+                        ?.let { java.io.File(it, ".scrobbler.log").path }
+                        ?: ""
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Article, null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                    Text("Log path", color = palette.textSecondary, fontSize = 13.sp, modifier = Modifier.width(120.dp))
+                    OutlinedTextField(
+                        value = prefs.scrobblerLogPath,
+                        onValueChange = { DesktopPreferences.save(prefs.copy(scrobblerLogPath = it)) },
+                        placeholder = {
+                            Text(
+                                guessedLogPath.ifBlank { "/media/user/ROCKBOX/.scrobbler.log" },
+                                fontSize = 13.sp, color = palette.textSecondary.copy(alpha = 0.45f)
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor   = palette.accent,
+                            unfocusedBorderColor = palette.textSecondary.copy(alpha = 0.3f),
+                            cursorColor          = palette.accent
+                        ),
+                        textStyle = LocalTextStyle.current.copy(color = palette.textPrimary, fontSize = 13.sp)
+                    )
+                }
+
+                if (prefs.scrobblerLogPath.isBlank() && guessedLogPath.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = { DesktopPreferences.save(prefs.copy(scrobblerLogPath = guessedLogPath)) }) {
+                        Text("Use guessed path: $guessedLogPath", color = palette.accent, fontSize = 12.sp)
+                    }
+                }
+
+                val effectiveLogPath = prefs.scrobblerLogPath.ifBlank { guessedLogPath }
+                val importProgress by ScrobbleImportEngine.progress.collectAsState()
+
+                Spacer(Modifier.height(10.dp))
+
+                when (val ip = importProgress) {
+                    is ScrobbleImportProgress.Idle -> {
+                        val preview = remember(effectiveLogPath, importProgress) {
+                            effectiveLogPath.takeIf { it.isNotBlank() }
+                                ?.let { ScrobbleImportEngine.peek(java.io.File(it)) }
+                        }
+                        val lastFmConnected = prefs.lastFmSessionKey.isNotBlank()
+                        val logExists = effectiveLogPath.isNotBlank() && java.io.File(effectiveLogPath).isFile
+                        val canScrobble = lastFmConnected && logExists && (preview?.toSubmit?.isNotEmpty() == true)
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                when {
+                                    effectiveLogPath.isBlank() -> "Enter a log path above"
+                                    !logExists                 -> "No scrobbler.log found at this path"
+                                    !lastFmConnected            -> "Connect Last.fm in Settings first"
+                                    preview?.toSubmit?.isEmpty() != false -> "No new plays to scrobble"
+                                    else -> "${preview.toSubmit.size} play${if (preview.toSubmit.size == 1) "" else "s"} ready" +
+                                        if (preview.skippedCount > 0) " (${preview.skippedCount} skipped)" else ""
+                                },
+                                color = palette.textSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = {
+                                    ScrobbleImportEngine.start(MainScope(), java.io.File(effectiveLogPath), prefs.lastFmSessionKey)
+                                },
+                                enabled = canScrobble,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor         = palette.accent,
+                                    disabledContainerColor = palette.accent.copy(alpha = 0.35f)
+                                )
+                            ) {
+                                Icon(Icons.Default.CloudUpload, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Scrobble to Last.fm", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            }
+                        }
+                    }
+
+                    is ScrobbleImportProgress.Submitting -> {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accent)
+                            Text("Scrobbling… ${ip.done}/${ip.total}", color = palette.textSecondary, fontSize = 13.sp)
+                        }
+                    }
+
+                    is ScrobbleImportProgress.Done -> {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(
+                                if (ip.errors == 0) Icons.Default.CheckCircle else Icons.Default.Error,
+                                null,
+                                tint = if (ip.errors == 0) Color(0xFF4CAF50) else Color(0xFFE57373),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                "Done — ${ip.submitted} scrobbled" +
+                                    (if (ip.skipped > 0) ", ${ip.skipped} skipped" else "") +
+                                    (if (ip.errors > 0) ", ${ip.errors} failed (log kept for retry)" else ""),
+                                color = palette.textPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { ScrobbleImportEngine.dismiss() }) { Text("Dismiss", color = palette.accent) }
+                        }
+                    }
+
+                    is ScrobbleImportProgress.Failed -> {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Default.Error, null, tint = Color(0xFFE57373), modifier = Modifier.size(20.dp))
+                            Text(ip.message, color = Color(0xFFE57373), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { ScrobbleImportEngine.dismiss() }) { Text("Dismiss", color = palette.accent) }
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(80.dp))
         }
 
@@ -249,7 +394,7 @@ fun DeviceSyncScreen() {
                         )
                         Spacer(Modifier.weight(1f))
                         Button(
-                            onClick = { client?.let { DeviceSyncEngine.start(MainScope(), it, prefs) } },
+                            onClick = { client?.let { DeviceSyncEngine.start(MainScope(), it, prefs, forceResync) } },
                             enabled = ready,
                             colors  = ButtonDefaults.buttonColors(
                                 containerColor         = palette.accent,
@@ -260,6 +405,15 @@ fun DeviceSyncScreen() {
                             Spacer(Modifier.width(6.dp))
                             Text("Sync to Device", fontWeight = FontWeight.SemiBold)
                         }
+                    }
+                }
+
+                is SyncProgress.IndexingDevice -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accent)
+                        Text("Indexing device… ${p.found} files scanned", color = palette.textSecondary, fontSize = 13.sp)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { DeviceSyncEngine.cancel() }) { Text("Cancel", color = palette.accent) }
                     }
                 }
 

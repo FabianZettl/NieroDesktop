@@ -36,7 +36,7 @@ import dev.neiro.desktop.ui.NavigationState
 import dev.neiro.desktop.ui.Screen
 import dev.neiro.desktop.ui.theme.LocalNeiroDarkMode
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
+import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
 import kotlinx.coroutines.launch
 
 private enum class NowPlayingTab { QUEUE, LYRICS, SIMILAR }
@@ -106,7 +106,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                     .size(300.dp)
                     .shadow(32.dp, RoundedCornerShape(20.dp))
                     .clip(RoundedCornerShape(20.dp))
-                    .background(NieroSurfaceHigh)
+                    .background(NeiroSurfaceHigh)
             )
 
             Spacer(Modifier.height(28.dp))
@@ -372,7 +372,7 @@ private fun QueueContent(
                     model = track.coverArt?.let { coverUrlProvider?.invoke(it) },
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)).background(NieroSurfaceHigh)
+                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)).background(NeiroSurfaceHigh)
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -470,7 +470,7 @@ private fun SimilarContent(
                     model = song.coverArt?.let { coverUrlProvider?.invoke(it) },
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)).background(NieroSurfaceHigh)
+                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)).background(NeiroSurfaceHigh)
                 )
                 Column(Modifier.weight(1f)) {
                     Text(song.title, color = palette.textPrimary, fontSize = 13.sp,

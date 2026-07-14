@@ -11,13 +11,19 @@ import io.ktor.utils.io.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 // ── Progress model ────────────────────────────────────────────────────────────
 
 sealed class SyncProgress {
     data object Idle : SyncProgress()
     data class Scanning(val found: Int) : SyncProgress()
+    data class IndexingDevice(val found: Int) : SyncProgress()
     data class Syncing(
         val done: Int,
         val total: Int,
@@ -45,17 +51,48 @@ object DeviceSyncEngine {
         _progress.value = SyncProgress.Idle
     }
 
-    fun start(scope: CoroutineScope, client: SubsonicClient, prefs: DesktopPrefs) {
+    fun start(scope: CoroutineScope, client: SubsonicClient, prefs: DesktopPrefs, forceResync: Boolean = false) {
         if (job?.isActive == true) return
         job = scope.launch(Dispatchers.IO) {
-            runSync(client, prefs)
+            runSync(client, prefs, forceResync)
         }
     }
 
-    // ── Lossless file extensions ──────────────────────────────────────────────
+    // ── Known audio extensions ────────────────────────────────────────────────
+    private val audioExts = setOf("mp3", "flac", "ogg", "opus", "aac", "m4a", "wav", "alac", "aiff", "aif", "ape", "wv")
     private val losslessExts = setOf("flac", "wav", "alac", "aiff", "aif", "ape", "wv", "dsf", "dff")
 
-    private suspend fun CoroutineScope.runSync(client: SubsonicClient, prefs: DesktopPrefs) {
+    // Bounded parallelism: album metadata fetches are cheap, so more of them can
+    // run at once; downloads involve server-side transcoding, so fewer at a time
+    // to avoid overloading a modest home media server.
+    private const val ALBUM_FETCH_CONCURRENCY = 10
+    private const val DOWNLOAD_CONCURRENCY = 4
+
+    // Tracks which (format, bitrate) a track was last synced with, so changing
+    // the conversion settings correctly triggers a re-download instead of being
+    // silently skipped because a file already exists at the target path.
+    private const val MANIFEST_NAME = ".neiro_sync_manifest.tsv"
+
+    private fun loadManifest(deviceDir: File): MutableMap<String, String> =
+        runCatching {
+            File(deviceDir, MANIFEST_NAME).takeIf { it.exists() }?.readLines()
+                ?.mapNotNull { line ->
+                    val i = line.indexOf('\t')
+                    if (i <= 0) null else line.substring(0, i) to line.substring(i + 1)
+                }
+                ?.toMap()
+                ?.toMutableMap()
+        }.getOrNull() ?: mutableMapOf()
+
+    private fun saveManifest(deviceDir: File, manifest: Map<String, String>) {
+        runCatching {
+            File(deviceDir, MANIFEST_NAME).writeText(
+                manifest.entries.joinToString("\n") { "${it.key}\t${it.value}" }
+            )
+        }
+    }
+
+    private suspend fun CoroutineScope.runSync(client: SubsonicClient, prefs: DesktopPrefs, forceResync: Boolean) {
         val deviceDir = File(prefs.devicePath)
         if (prefs.devicePath.isBlank() || !deviceDir.isDirectory) {
             _progress.value = SyncProgress.Failed("Device path not found: \"${prefs.devicePath}\"")
@@ -64,68 +101,129 @@ object DeviceSyncEngine {
 
         val http = HttpClient(CIO) { engine { requestTimeout = 0 } }
         try {
-            // ── 1. Collect all songs via paginated album list ─────────────────
+            // ── 1. Index what's already on the device ─────────────────────────
+            _progress.value = SyncProgress.IndexingDevice(0)
+            val deviceIndex = buildDeviceIndex(deviceDir)
+
+            // ── 2. Collect all songs via paginated album list ─────────────────
+            // Every track in an album is tagged with ONE canonical album artist
+            // (the album's own artist field), instead of each track's own,
+            // possibly inconsistent, albumArtist tag — so a record never splits
+            // across multiple artist folders because of messy per-track tags.
+            // Album details are fetched with bounded concurrency since this is
+            // otherwise one HTTP round-trip per album, sequentially.
             _progress.value = SyncProgress.Scanning(0)
             val songs = mutableListOf<SongDto>()
+            val albumArtistByAlbumId = mutableMapOf<String, String>()
+            val scanMutex = Mutex()
             var offset = 0
             while (isActive) {
-                val albums = client.getAlbumList(type = "alphabeticalByName", size = 500, offset = offset)
-                if (albums.isEmpty()) break
-                for (stub in albums) {
-                    if (!isActive) break
-                    val album = client.getAlbum(stub.id) ?: continue
-                    songs.addAll(album.song)
-                    _progress.value = SyncProgress.Scanning(songs.size)
+                val albumStubs = client.getAlbumList(type = "alphabeticalByName", size = 500, offset = offset)
+                if (albumStubs.isEmpty()) break
+                coroutineScope {
+                    val gate = Semaphore(ALBUM_FETCH_CONCURRENCY)
+                    albumStubs.map { stub ->
+                        async {
+                            gate.withPermit {
+                                if (!isActive) return@withPermit
+                                val album = client.getAlbum(stub.id) ?: return@withPermit
+                                val canonicalArtist = primaryArtist(album.artist?.takeIf { it.isNotBlank() } ?: "Unknown Artist")
+                                val tagged = album.song.map { it.copy(albumArtist = canonicalArtist) }
+                                scanMutex.withLock {
+                                    albumArtistByAlbumId[album.id] = canonicalArtist
+                                    songs.addAll(tagged)
+                                    _progress.value = SyncProgress.Scanning(songs.size)
+                                }
+                            }
+                        }
+                    }.awaitAll()
                 }
-                if (albums.size < 500) break
+                if (albumStubs.size < 500) break
                 offset += 500
             }
 
             if (!isActive) return
 
-            // ── 2. Build destination map (path → song) for fast lookup ────────
+            // ── 3. Sync each song ─────────────────────────────────────────────
+            // Downloads (with server-side transcoding) run with bounded concurrency
+            // too — enough to hide network/transcode latency without overwhelming
+            // the media server.
+            val manifest = loadManifest(deviceDir)
+            val manifestMutex = Mutex()
+            val indexMutex = Mutex()
             val total = songs.size
-            var synced = 0
-            var skipped = 0
-            var errors = 0
+            val synced = AtomicInteger(0)
+            val skipped = AtomicInteger(0)
+            val errors = AtomicInteger(0)
 
-            for (song in songs) {
-                if (!isActive) break
+            coroutineScope {
+                val gate = Semaphore(DOWNLOAD_CONCURRENCY)
+                songs.map { song ->
+                    async {
+                        gate.withPermit {
+                            if (!isActive) return@withPermit
 
-                val (destRelPath, downloadUrl) = resolveDestination(song, prefs, client)
-                val destFile = File(deviceDir, destRelPath)
+                            val (destRelPath, downloadUrl, tag) = resolveDestination(song, prefs, client)
+                            val destFile = File(deviceDir, destRelPath)
 
-                _progress.value = SyncProgress.Syncing(
-                    done = synced + skipped + errors,
-                    total = total,
-                    currentTrack = "${song.albumArtist ?: song.artist ?: ""} — ${song.title}",
-                    synced = synced,
-                    skipped = skipped,
-                    errors = errors
-                )
+                            _progress.value = SyncProgress.Syncing(
+                                done = synced.get() + skipped.get() + errors.get(),
+                                total = total,
+                                currentTrack = "${song.albumArtist ?: song.artist ?: ""} — ${song.title}",
+                                synced = synced.get(),
+                                skipped = skipped.get(),
+                                errors = errors.get()
+                            )
 
-                if (destFile.exists()) {
-                    skipped++
-                    continue
-                }
+                            // Up to date: exact target file exists and either matches the manifest tag
+                            // for the current settings, or predates the manifest entirely (no entry yet —
+                            // adopted as-is rather than forcing a one-time full re-download). A real
+                            // mismatch (tag present but different) always means the format/bitrate
+                            // changed since the last sync, so it's never treated as up to date.
+                            val existingTag = manifestMutex.withLock { manifest[destRelPath] }
+                            val upToDate = !forceResync && destFile.exists() && (existingTag == tag || existingTag == null)
+                            // Present elsewhere on the device under a different path (e.g. synced
+                            // via MusicBee previously) — only meaningful when our own target path
+                            // doesn't exist, otherwise every already-synced track would "match itself".
+                            val presentElsewhere = !forceResync && !destFile.exists() &&
+                                indexMutex.withLock { songFingerprint(song) in deviceIndex }
 
-                destFile.parentFile?.mkdirs()
-                val ok = downloadToFile(http, downloadUrl, destFile)
+                            if (upToDate || presentElsewhere) {
+                                if (destFile.exists()) manifestMutex.withLock { manifest[destRelPath] = tag }
+                                skipped.incrementAndGet()
+                                return@withPermit
+                            }
 
-                // Cover art: save folder.jpg in the album directory
-                if (ok && prefs.deviceCoverArt == "folder" && song.coverArt != null) {
-                    val coverFile = File(destFile.parentFile, "folder.jpg")
-                    if (!coverFile.exists()) {
-                        downloadToFile(http, client.coverArtUrl(song.coverArt, size = 600), coverFile)
+                            destFile.parentFile?.mkdirs()
+                            val ok = downloadToFile(http, downloadUrl, destFile)
+
+                            // Cover art
+                            if (ok && prefs.deviceCoverArt == "folder" && song.coverArt != null) {
+                                val coverFile = File(destFile.parentFile, "cover.jpg")
+                                if (!coverFile.exists()) {
+                                    downloadToFile(http, client.coverArtUrl(song.coverArt, size = 600), coverFile)
+                                }
+                            }
+
+                            if (ok) {
+                                // Add to index so duplicates later in the list are also skipped
+                                indexMutex.withLock { deviceIndex.add(songFingerprint(song)) }
+                                manifestMutex.withLock { manifest[destRelPath] = tag }
+                                synced.incrementAndGet()
+                            } else {
+                                destFile.delete()
+                                errors.incrementAndGet()
+                            }
+                        }
                     }
-                }
-
-                if (ok) synced++ else { destFile.delete(); errors++ }
+                }.awaitAll()
             }
+
+            saveManifest(deviceDir, manifest)
 
             if (!isActive) return
 
-            // ── 3. Sync playlists as M3U files ────────────────────────────────
+            // ── 4. Sync playlists as M3U files ────────────────────────────────
             if (prefs.deviceSyncPlaylists) {
                 val playlistDir = File(deviceDir, "Playlists").also { it.mkdirs() }
                 val playlists = client.getPlaylists()
@@ -134,8 +232,11 @@ object DeviceSyncEngine {
                     val pl = client.getPlaylist(stub.id) ?: continue
                     val lines = mutableListOf("#EXTM3U")
                     for (entry in pl.entry) {
-                        val (trackPath, _) = resolveDestination(entry, prefs, client)
-                        // Relative from Playlists/ → go up one level
+                        // Apply the same canonical album artist used during the main sync
+                        // pass so the M3U path matches the file actually written to disk.
+                        val canonicalArtist = entry.albumId?.let { albumArtistByAlbumId[it] }
+                        val effectiveEntry = if (canonicalArtist != null) entry.copy(albumArtist = canonicalArtist) else entry
+                        val (trackPath, _, _) = resolveDestination(effectiveEntry, prefs, client)
                         lines.add("#EXTINF:${entry.duration},${entry.artist ?: ""} - ${entry.title}")
                         lines.add("../${trackPath.replace(File.separator, "/")}")
                     }
@@ -144,7 +245,7 @@ object DeviceSyncEngine {
                 }
             }
 
-            _progress.value = SyncProgress.Done(synced, skipped, errors)
+            _progress.value = SyncProgress.Done(synced.get(), skipped.get(), errors.get())
         } catch (e: kotlinx.coroutines.CancellationException) {
             _progress.value = SyncProgress.Idle
         } catch (e: Exception) {
@@ -155,44 +256,85 @@ object DeviceSyncEngine {
     }
 
     /**
-     * Returns (relativePath, downloadUrl) for a song given the current prefs.
+     * Scans the device directory and builds a set of fingerprints for all
+     * existing audio files. The fingerprint is derived from the folder structure:
+     * [artist_folder]/[album_folder]/[filename_without_extension], all normalized.
      *
-     * Transcoding logic:
-     * - format == "original"  → no transcoding, use song.suffix
-     * - onlyLossless == true  → only transcode if source is lossless; otherwise copy original
-     * - otherwise             → always transcode to target format
+     * This lets us recognize tracks that were synced via other tools (e.g. MusicBee)
+     * even if the filenames differ slightly from what this engine would produce.
+     */
+    private fun buildDeviceIndex(deviceDir: File): MutableSet<String> {
+        val index = mutableSetOf<String>()
+        var count = 0
+        deviceDir.walkTopDown().forEach { file ->
+            if (file.isFile && file.extension.lowercase() in audioExts) {
+                val rel = file.relativeTo(deviceDir)
+                val parts = rel.invariantSeparatorsPath.split("/")
+                // Expect at least artist/album/title structure
+                if (parts.size >= 3) {
+                    val artist = normalizeForIndex(parts[0])
+                    val album  = normalizeForIndex(parts[1])
+                    val title  = normalizeForIndex(file.nameWithoutExtension)
+                    index.add("$artist\u0000$album\u0000$title")
+                }
+                count++
+                if (count % 100 == 0) {
+                    _progress.value = SyncProgress.IndexingDevice(count)
+                }
+            }
+        }
+        return index
+    }
+
+    /** Stable fingerprint for a server-side song, matching the device index format. */
+    private fun songFingerprint(song: SongDto): String {
+        val artist = normalizeForIndex(song.albumArtist ?: song.artist ?: "Unknown Artist")
+        val album  = normalizeForIndex(song.album ?: "Unknown Album")
+        val title  = normalizeForIndex(song.title)
+        return "$artist\u0000$album\u0000$title"
+    }
+
+    /** Strips everything except lowercase letters and digits for fuzzy matching. */
+    private fun normalizeForIndex(s: String): String =
+        s.lowercase().replace(Regex("[^a-z0-9]"), "")
+
+    /**
+     * Returns (relativePath, downloadUrl, syncTag) for a song given the current prefs.
+     * `syncTag` identifies the exact encode settings used (format + bitrate, or "copy"
+     * for an untouched original) so a later settings change can be detected even if a
+     * file already exists at the target path.
      */
     private fun resolveDestination(
         song: SongDto,
         prefs: DesktopPrefs,
         client: SubsonicClient
-    ): Pair<String, String> {
+    ): Triple<String, String, String> {
         val srcExt = song.suffix.lowercase()
         val isLossless = srcExt in losslessExts
 
-        val (ext, url) = when {
+        val (ext, url, tag) = when {
             prefs.deviceConvertFormat == "original" -> {
                 val e = srcExt.ifBlank { "mp3" }
-                e to client.streamUrl(song.id)
+                Triple(e, client.streamUrl(song.id), "copy:$e")
             }
             prefs.deviceConvertOnlyLossless && !isLossless -> {
-                // Keep original — download without transcoding
                 val e = srcExt.ifBlank { "mp3" }
-                e to client.streamUrl(song.id)
+                Triple(e, client.streamUrl(song.id), "copy:$e")
             }
             else -> {
                 val fmt = prefs.deviceConvertFormat
-                fmt to client.streamUrl(song.id, maxBitRate = prefs.deviceConvertBitrate, format = fmt)
+                val u = client.streamUrl(song.id, maxBitRate = prefs.deviceConvertBitrate, format = fmt)
+                Triple(fmt, u, "$fmt:${prefs.deviceConvertBitrate}")
             }
         }
 
         val relPath = buildRelativePath(song, prefs.deviceFolderTemplate, ext)
-        return relPath to url
+        return Triple(relPath, url, tag)
     }
 
     private fun buildRelativePath(song: SongDto, template: String, ext: String): String {
-        val albumArtist = sanitizeName(song.albumArtist ?: song.artist ?: "Unknown Artist")
-        val artist = sanitizeName(song.artist ?: "Unknown Artist")
+        val albumArtist = sanitizeName(primaryArtist(song.albumArtist ?: song.artist ?: "Unknown Artist"))
+        val artist = sanitizeName(primaryArtist(song.artist ?: "Unknown Artist"))
         val album  = sanitizeName(song.album  ?: "Unknown Album")
         val title  = sanitizeName(song.title)
         val track  = song.track ?: 0
@@ -207,10 +349,16 @@ object DeviceSyncEngine {
             .replace("{track}",  track.toString())
             .replace("{year}",   year)
 
-        // Normalize to OS separator
         path = path.replace("\\", File.separator).replace("/", File.separator)
         return "$path.$ext"
     }
+
+    /** Returns only the first artist from a multi-artist string like "A • B" or "A & B". */
+    private fun primaryArtist(name: String): String =
+        name.split(Regex("""\s*[•&,/]\s*|\s+feat\.?\s+|\s+ft\.?\s+|\s+featuring\s+""", RegexOption.IGNORE_CASE))
+            .first()
+            .trim()
+            .ifBlank { name.trim() }
 
     private fun sanitizeName(name: String): String =
         name.replace(Regex("[/\\\\:*?\"<>|]"), "_")

@@ -9,8 +9,10 @@ import io.ktor.serialization.kotlinx.json.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.math.BigInteger
 import java.security.MessageDigest
+import java.util.Properties
 
 // ── Response models ───────────────────────────────────────────────────────────
 
@@ -64,11 +66,43 @@ data class LfmArtist(
 @Serializable data class LfmSessionResponse(val session: LfmSession? = null)
 @Serializable data class LfmTokenResponse(val token: String? = null)
 
+/** A single scrobble ready to submit — e.g. parsed from a Rockbox .scrobbler.log entry. */
+data class ScrobbleEntry(
+    val trackName: String,
+    val artistName: String,
+    val albumName: String?,
+    val timestamp: Long,      // unix seconds when playback started
+    val durationSecs: Int?
+)
+
 // ── Client ────────────────────────────────────────────────────────────────────
 
 private const val BASE = "https://ws.audioscrobbler.com/2.0/"
-const val LASTFM_API_KEY    = "b7ed2b679e21fad1b32404d79e980b68"
-const val LASTFM_API_SECRET = "0d1d956ee5d3f372527d03a9deb7e467"
+
+/**
+ * Last.fm API credentials — never hardcoded. Get your own free key at
+ * https://www.last.fm/api/account/create and provide it via either:
+ *   - env vars NEIRO_LASTFM_API_KEY / NEIRO_LASTFM_API_SECRET, or
+ *   - ~/.config/neiro/lastfm.properties with `apiKey=` and `apiSecret=` lines
+ * Last.fm features are simply unavailable (login fails gracefully) if unset.
+ */
+private val lastFmCredentials: Pair<String, String> by lazy {
+    val envKey = System.getenv("NEIRO_LASTFM_API_KEY")
+    val envSecret = System.getenv("NEIRO_LASTFM_API_SECRET")
+    if (!envKey.isNullOrBlank() && !envSecret.isNullOrBlank()) return@lazy envKey to envSecret
+
+    val file = File(System.getProperty("user.home"), ".config/neiro/lastfm.properties")
+    if (file.isFile) {
+        val props = Properties().apply { file.inputStream().use { load(it) } }
+        val key = props.getProperty("apiKey").orEmpty()
+        val secret = props.getProperty("apiSecret").orEmpty()
+        if (key.isNotBlank() && secret.isNotBlank()) return@lazy key to secret
+    }
+    "" to ""
+}
+
+val LASTFM_API_KEY: String get() = lastFmCredentials.first
+val LASTFM_API_SECRET: String get() = lastFmCredentials.second
 
 class LastFmClient {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -276,6 +310,29 @@ class LastFmClient {
             put("sk",        sessionKey)
             if (albumName != null) put("album", albumName)
             if (durationSecs != null) put("duration", durationSecs.toString())
+        }
+        http.post(BASE) {
+            params.forEach { (k, v) -> parameter(k, v) }
+            parameter("api_sig", apiSig(params))
+            parameter("format", "json")
+        }
+        true
+    }.getOrElse { false }
+
+    /** Submits up to 50 scrobbles in a single API call (Last.fm's batch limit). */
+    suspend fun scrobbleBatch(entries: List<ScrobbleEntry>, sessionKey: String): Boolean = runCatching {
+        require(entries.size <= 50) { "Last.fm accepts at most 50 scrobbles per batch" }
+        val params = buildMap {
+            put("method",  "track.scrobble")
+            put("api_key", LASTFM_API_KEY)
+            put("sk",      sessionKey)
+            entries.forEachIndexed { i, e ->
+                put("artist[$i]",    e.artistName)
+                put("track[$i]",     e.trackName)
+                put("timestamp[$i]", e.timestamp.toString())
+                if (!e.albumName.isNullOrBlank()) put("album[$i]", e.albumName)
+                if (e.durationSecs != null && e.durationSecs > 0) put("duration[$i]", e.durationSecs.toString())
+            }
         }
         http.post(BASE) {
             params.forEach { (k, v) -> parameter(k, v) }

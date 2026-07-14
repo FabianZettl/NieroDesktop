@@ -23,8 +23,8 @@ import dev.neiro.desktop.util.QrSyncServer
 import dev.neiro.desktop.util.SyncState
 import dev.neiro.desktop.util.generateQrBitmap
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-import dev.neiro.desktop.ui.theme.NieroSurface
-import dev.neiro.desktop.ui.theme.NieroDivider
+import dev.neiro.desktop.ui.theme.NeiroSurface
+import dev.neiro.desktop.ui.theme.NeiroDivider
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,7 +43,7 @@ fun SetupScreen(onDone: () -> Unit) {
             modifier = Modifier
                 .width(480.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(NieroSurface)
+                .background(NeiroSurface)
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -104,11 +104,11 @@ private fun ManualSetupForm(onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        NieroTextField(value = url, onValueChange = { url = it }, label = "Server URL", placeholder = "https://music.example.com")
+        NeiroTextField(value = url, onValueChange = { url = it }, label = "Server URL", placeholder = "https://music.example.com")
         Spacer(Modifier.height(12.dp))
-        NieroTextField(value = user, onValueChange = { user = it }, label = "Username")
+        NeiroTextField(value = user, onValueChange = { user = it }, label = "Username")
         Spacer(Modifier.height(12.dp))
-        NieroTextField(
+        NeiroTextField(
             value = pass,
             onValueChange = { pass = it },
             label = "Password",
@@ -227,7 +227,7 @@ private fun QrSetupPanel(onDone: () -> Unit) {
 }
 
 @Composable
-private fun NieroTextField(
+private fun NeiroTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
@@ -251,7 +251,7 @@ private fun NieroTextField(
         modifier = Modifier.fillMaxWidth(),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = palette.accent,
-            unfocusedBorderColor = NieroDivider,
+            unfocusedBorderColor = NeiroDivider,
             focusedTextColor = palette.textPrimary,
             unfocusedTextColor = palette.textPrimary,
             cursorColor = palette.accent

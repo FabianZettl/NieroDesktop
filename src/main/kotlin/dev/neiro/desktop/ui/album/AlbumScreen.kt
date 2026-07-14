@@ -28,8 +28,8 @@ import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.api.SongDto
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
-import dev.neiro.desktop.ui.theme.NieroDivider
+import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
+import dev.neiro.desktop.ui.theme.NeiroDivider
 import dev.neiro.desktop.ui.theme.extractPalette
 import dev.neiro.desktop.ui.theme.NeiroPalette
 import kotlinx.coroutines.launch
@@ -125,7 +125,7 @@ fun AlbumScreen(
                                         modifier = Modifier
                                             .size(140.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(NieroSurfaceHigh)
+                                            .background(NeiroSurfaceHigh)
                                     )
                                     Spacer(Modifier.width(20.dp))
                                     Column {
@@ -201,7 +201,7 @@ fun AlbumScreen(
                             }
                             if (index < a.song.lastIndex) {
                                 HorizontalDivider(
-                                    color = NieroDivider,
+                                    color = NeiroDivider,
                                     thickness = 0.5.dp,
                                     modifier = Modifier.padding(horizontal = 24.dp)
                                 )

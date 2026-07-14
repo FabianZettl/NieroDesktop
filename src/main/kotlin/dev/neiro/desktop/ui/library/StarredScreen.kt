@@ -24,7 +24,7 @@ import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.api.SongDto
 import dev.neiro.desktop.data.api.StarredResult
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-import dev.neiro.desktop.ui.theme.NieroSurfaceHigh
+import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
 
 @Composable
 fun StarredScreen() {
@@ -112,7 +112,7 @@ private fun StarredSongRow(index: Int, song: SongDto, onClick: () -> Unit) {
             modifier = Modifier
                 .size(40.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(NieroSurfaceHigh)
+                .background(NeiroSurfaceHigh)
         )
 
         Column(modifier = Modifier.weight(1f)) {

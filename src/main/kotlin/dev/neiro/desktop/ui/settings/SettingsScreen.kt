@@ -2,10 +2,15 @@ package dev.neiro.desktop.ui.settings
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,12 +23,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.neiro.desktop.AppState
-import dev.neiro.desktop.connect.NieroConnectServer
+import dev.neiro.desktop.connect.NeiroConnectServer
 import dev.neiro.desktop.data.api.LastFmClient
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
-import dev.neiro.desktop.ui.theme.NieroDivider
-import dev.neiro.desktop.ui.theme.NieroSurface
+import dev.neiro.desktop.ui.theme.NeiroDivider
+import dev.neiro.desktop.ui.theme.NeiroSurface
 import dev.neiro.desktop.util.generateQrBitmap
 import kotlinx.coroutines.launch
 import java.net.Inet4Address
@@ -56,7 +61,7 @@ fun SettingsScreen(onDone: () -> Unit) {
     // Neiro Connect
     var connectEnabled by remember { mutableStateOf(saved.connectEnabled) }
     var connectPort by remember { mutableStateOf(saved.connectPort.toString()) }
-    val connectedClients by NieroConnectServer.connectedClients.collectAsState()
+    val connectedClients by NeiroConnectServer.connectedClients.collectAsState()
     val connectToken = remember { DesktopPreferences.ensureConnectToken() }
     val localIp = remember {
         runCatching {
@@ -136,6 +141,48 @@ fun SettingsScreen(onDone: () -> Unit) {
                     },
                     colors = SwitchDefaults.colors(checkedThumbColor = palette.accent,
                         checkedTrackColor = palette.accent.copy(alpha = 0.4f))
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(color = NeiroDivider.copy(alpha = 0.3f), thickness = 0.5.dp)
+            Spacer(Modifier.height(16.dp))
+
+            Text("Akzentfarbe", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "Aus dem Album-Cover ziehen oder eine feste Farbe wählen",
+                color = palette.textSecondary, fontSize = 12.sp
+            )
+            Spacer(Modifier.height(10.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AccentModeChip(
+                    label = "Album-Cover",
+                    selected = saved.accentColorMode == "dynamic",
+                    palette = palette,
+                    onClick = {
+                        DesktopPreferences.save(DesktopPreferences.prefs.value.copy(accentColorMode = "dynamic"))
+                    }
+                )
+                AccentModeChip(
+                    label = "Eigene Farbe",
+                    selected = saved.accentColorMode == "static",
+                    palette = palette,
+                    onClick = {
+                        DesktopPreferences.save(DesktopPreferences.prefs.value.copy(accentColorMode = "static"))
+                    }
+                )
+            }
+
+            if (saved.accentColorMode == "static") {
+                Spacer(Modifier.height(14.dp))
+                AccentColorPicker(
+                    selectedColor = saved.customAccentColor,
+                    onColorSelected = {
+                        DesktopPreferences.save(DesktopPreferences.prefs.value.copy(customAccentColor = it))
+                    },
+                    palette = palette
                 )
             }
         }
@@ -469,6 +516,122 @@ private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> 
                 .padding(16.dp),
             content = content
         )
+    }
+}
+
+@Composable
+private fun AccentModeChip(
+    label: String,
+    selected: Boolean,
+    palette: dev.neiro.desktop.ui.theme.NeiroPalette,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) palette.accent.copy(alpha = 0.15f) else palette.textPrimary.copy(alpha = 0.06f))
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) palette.accent else Color.Transparent,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Text(
+            label,
+            color = if (selected) palette.accent else palette.textSecondary,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
+
+private val accentPresets = listOf(
+    0xFFE5484DL, // red (default)
+    0xFFF76B15L, // orange
+    0xFFFFC53DL, // yellow
+    0xFF30A46CL, // green
+    0xFF12A594L, // teal
+    0xFF0091FFL, // blue
+    0xFF6E56CFL, // indigo
+    0xFFAB4ABAL, // purple
+    0xFFE93D82L  // pink
+)
+
+@Composable
+private fun AccentColorPicker(
+    selectedColor: Long,
+    onColorSelected: (Long) -> Unit,
+    palette: dev.neiro.desktop.ui.theme.NeiroPalette
+) {
+    var hexInput by remember(selectedColor) {
+        mutableStateOf("%06X".format(selectedColor and 0xFFFFFF))
+    }
+    var hexError by remember { mutableStateOf(false) }
+
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            accentPresets.forEach { c ->
+                val isSelected = c == selectedColor
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(c))
+                        .border(
+                            width = if (isSelected) 2.dp else 0.dp,
+                            color = palette.textPrimary,
+                            shape = CircleShape
+                        )
+                        .clickable { onColorSelected(c) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(selectedColor))
+                    .border(1.dp, palette.textSecondary.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
+            )
+            Spacer(Modifier.width(10.dp))
+            OutlinedTextField(
+                value = hexInput,
+                onValueChange = { input ->
+                    val cleaned = input.removePrefix("#").take(6).filter { it.isDigit() || it.uppercaseChar() in 'A'..'F' }
+                    hexInput = cleaned.uppercase()
+                    val parsed = if (cleaned.length == 6) cleaned.toLongOrNull(16) else null
+                    if (parsed != null) {
+                        hexError = false
+                        onColorSelected(0xFF000000L or parsed)
+                    } else {
+                        hexError = cleaned.isNotEmpty()
+                    }
+                },
+                label = { Text("Hex", color = palette.textSecondary, fontSize = 12.sp) },
+                prefix = { Text("#", color = palette.textSecondary) },
+                isError = hexError,
+                singleLine = true,
+                modifier = Modifier.width(150.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.textSecondary.copy(alpha = 0.3f),
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary,
+                    cursorColor = palette.accent
+                )
+            )
+        }
     }
 }
 

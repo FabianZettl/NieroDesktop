@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.album.AlbumScreen
@@ -23,15 +24,17 @@ import dev.neiro.desktop.ui.search.SearchScreen
 import dev.neiro.desktop.ui.settings.SettingsScreen
 import dev.neiro.desktop.ui.setup.SetupScreen
 import dev.neiro.desktop.ui.sync.DeviceSyncScreen
+import dev.neiro.desktop.ui.browser.BrowserScreen
+import dev.neiro.desktop.ui.components.QueuePanel
 import dev.neiro.desktop.ui.components.SideNav
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NeiroPalette
-import dev.neiro.desktop.ui.theme.NieroDesktopTheme
+import dev.neiro.desktop.ui.theme.NeiroDesktopTheme
 import dev.neiro.desktop.ui.theme.defaultPalette
 import dev.neiro.desktop.ui.theme.extractPalette
 
 @Composable
-fun NieroApp() {
+fun NeiroApp() {
     val prefs by DesktopPreferences.prefs.collectAsState()
 
     LaunchedEffect(prefs.serverUrl, prefs.username) {
@@ -68,9 +71,17 @@ fun NieroApp() {
         textSecondary = defaultPalette(false).textSecondary
     )
 
-    NieroDesktopTheme(palette = finalPalette, isDark = isDark) {
+    // A fixed accent color overrides whatever was extracted from the cover art
+    val themedPalette = if (prefs.accentColorMode == "static") {
+        finalPalette.copy(accent = Color(prefs.customAccentColor))
+    } else {
+        finalPalette
+    }
+
+    NeiroDesktopTheme(palette = themedPalette, isDark = isDark) {
         val currentPalette = LocalNeiroPalette.current
         val current = NavigationState.current
+        var queueVisible by remember { mutableStateOf(true) }
 
         Row(
             modifier = Modifier
@@ -84,7 +95,7 @@ fun NieroApp() {
                 onBack = { NavigationState.back() }
             )
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Box(modifier = Modifier.weight(1f)) {
                     when (val s = current) {
                         is Screen.Home -> HomeScreen(
@@ -99,7 +110,8 @@ fun NieroApp() {
                         )
                         is Screen.Playlists -> PlaylistsScreen()
                         is Screen.Search -> SearchScreen(
-                            onAlbumClick = { NavigationState.navigate(Screen.Album(it.id, it.name)) }
+                            onAlbumClick  = { NavigationState.navigate(Screen.Album(it.id, it.name)) },
+                            onArtistClick = { NavigationState.navigate(Screen.Artist(it.id, it.name)) }
                         )
                         is Screen.Settings -> SettingsScreen(onDone = { AppState.initClient() })
                         is Screen.DeviceSync -> DeviceSyncScreen()
@@ -108,6 +120,9 @@ fun NieroApp() {
                             onGenreClick = { NavigationState.navigate(Screen.Genre(it)) }
                         )
                         is Screen.Radio -> RadioScreen()
+                        is Screen.Browser -> BrowserScreen(
+                            onAlbumClick = { NavigationState.navigate(Screen.Album(it.id, it.name)) }
+                        )
                         is Screen.Genre -> AlbumsScreen(
                             genre = s.name,
                             onAlbumClick = { NavigationState.navigate(Screen.Album(it.id, it.name)) }
@@ -132,6 +147,11 @@ fun NieroApp() {
                 }
                 MiniPlayer()
             }
+
+            QueuePanel(
+                visible   = queueVisible,
+                onToggle  = { queueVisible = !queueVisible }
+            )
         }
     }
 }

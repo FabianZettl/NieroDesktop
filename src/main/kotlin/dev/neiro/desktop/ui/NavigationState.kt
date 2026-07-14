@@ -1,6 +1,9 @@
 package dev.neiro.desktop.ui
 
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 sealed class Screen {
     // Top-level sidebar tabs
@@ -14,6 +17,7 @@ sealed class Screen {
     data object Starred    : Screen()
     data object Genres     : Screen()
     data object Radio      : Screen()
+    data object Browser    : Screen()
     // Detail screens (pushed onto stack)
     data class Album(val albumId: String, val albumName: String = "") : Screen()
     data class Artist(val artistId: String, val artistName: String = "") : Screen()
@@ -26,6 +30,8 @@ sealed class Screen {
 object NavigationState {
     private val stack = mutableStateListOf<Screen>(Screen.Home)
 
+    var searchQuery by mutableStateOf("")
+
     val current: Screen get() = stack.lastOrNull() ?: Screen.Home
     val canGoBack: Boolean get() = stack.size > 1
 
@@ -34,7 +40,7 @@ object NavigationState {
             is Screen.Home, is Screen.Albums, is Screen.AllArtists,
             is Screen.Playlists, is Screen.Search, is Screen.Settings,
             is Screen.DeviceSync, is Screen.Starred, is Screen.Genres,
-            is Screen.Radio -> {
+            is Screen.Radio, is Screen.Browser -> {
                 stack.clear()
                 stack.add(screen)
             }

@@ -38,7 +38,7 @@ private fun buildPalette(img: BufferedImage): NeiroPalette {
     // Dominant: most common darkened color (for background)
     val dominant = hsv.maxByOrNull { (_, s, _) -> s.toDouble() * 0.3 }
         ?.let { (h, _, v) -> hsvToColor(h, 0.45f, (v * 0.25f).coerceIn(0.05f, 0.22f)) }
-        ?: NieroBackground
+        ?: NeiroBackground
 
     // Vibrant: highest saturation * value score
     val vibrant = hsv.maxByOrNull { (_, s, v) -> s * v }
@@ -50,18 +50,18 @@ private fun buildPalette(img: BufferedImage): NeiroPalette {
                 hsvToColor(h, (s * 0.9f).coerceIn(0.5f, 1f), 0.8f)
             }
         }
-        ?: NieroAccent
+        ?: NeiroAccent
 
     // Surface: slightly lighter than background
     val surface = hsv.maxByOrNull { (_, s, _) -> s.toDouble() * 0.3 }
         ?.let { (h, _, v) -> hsvToColor(h, 0.3f, (v * 0.4f).coerceIn(0.1f, 0.28f)) }
-        ?: NieroSurface
+        ?: NeiroSurface
 
     return NeiroPalette(
         background   = dominant,
         accent       = vibrant,
-        textPrimary  = NieroTextPrimary,
-        textSecondary = NieroTextSecondary,
+        textPrimary  = NeiroTextPrimary,
+        textSecondary = NeiroTextSecondary,
         surface      = surface
     )
 }

@@ -206,7 +206,7 @@ private fun SectionCard(
                 HorizontalDivider(color = palette.textSecondary.copy(alpha = 0.15f))
 
                 // Title
-                NieroTextField(
+                NeiroTextField(
                     value = config.title,
                     onValueChange = { v -> onUpdate { it.copy(title = v) } },
                     label = "Section Title"
@@ -216,7 +216,7 @@ private fun SectionCard(
                 FilterLabel("Content Type", palette.textSecondary)
                 ChipRow {
                     SectionContentType.entries.forEach { type ->
-                        NieroChip(
+                        NeiroChip(
                             label = type.displayName,
                             selected = config.contentType == type,
                             accent = palette.accent,
@@ -229,7 +229,7 @@ private fun SectionCard(
                 FilterLabel("Layout", palette.textSecondary)
                 ChipRow {
                     SectionLayout.entries.forEach { layout ->
-                        NieroChip(layout.label, config.layout == layout, palette.accent) {
+                        NeiroChip(layout.label, config.layout == layout, palette.accent) {
                             onUpdate { it.copy(layout = layout) }
                         }
                     }
@@ -239,7 +239,7 @@ private fun SectionCard(
                 FilterLabel("Item Size", palette.textSecondary)
                 ChipRow {
                     ItemSize.entries.forEach { sz ->
-                        NieroChip(sz.label, config.itemSize == sz, palette.accent) {
+                        NeiroChip(sz.label, config.itemSize == sz, palette.accent) {
                             onUpdate { it.copy(itemSize = sz) }
                         }
                     }
@@ -249,7 +249,7 @@ private fun SectionCard(
                 FilterLabel("Item Shape", palette.textSecondary)
                 ChipRow {
                     ItemShape.entries.forEach { shape ->
-                        NieroChip(shape.label, config.itemShape == shape, palette.accent) {
+                        NeiroChip(shape.label, config.itemShape == shape, palette.accent) {
                             onUpdate { it.copy(itemShape = shape) }
                         }
                     }
@@ -272,7 +272,7 @@ private fun SectionCard(
                     ChipRow {
                         AlbumSortType.entries.forEach { sort ->
                             val isLastFmSort = sort == AlbumSortType.MOST_PLAYED || sort == AlbumSortType.RECENTLY_PLAYED
-                            NieroChip(
+                            NeiroChip(
                                 label = if (hasLastFm && isLastFmSort) "⬡ ${sort.displayName}" else sort.displayName,
                                 selected = config.sortType == sort,
                                 accent = palette.accent
@@ -291,13 +291,13 @@ private fun SectionCard(
                         FilterLabel("Last.fm Time Range", palette.textSecondary)
                         ChipRow {
                             LastFmPeriod.entries.forEach { period ->
-                                NieroChip(period.displayName, config.lastFmPeriod == period, palette.accent) {
+                                NeiroChip(period.displayName, config.lastFmPeriod == period, palette.accent) {
                                     onUpdate { it.copy(lastFmPeriod = period) }
                                 }
                             }
                         }
                     } else {
-                        NieroTextField(
+                        NeiroTextField(
                             value = config.genre ?: "",
                             onValueChange = { v -> onUpdate { it.copy(genre = v.takeIf { it.isNotBlank() }) } },
                             label = "Genre (leave empty for all)"
@@ -306,7 +306,7 @@ private fun SectionCard(
                         ChipRow {
                             listOf(null to "Any", 7 to "7 days", 14 to "14 days", 30 to "30 days",
                                    90 to "3 months", 180 to "6 months", 365 to "1 year").forEach { (days, label) ->
-                                NieroChip(label, config.playedInLastDays == days, palette.accent) {
+                                NeiroChip(label, config.playedInLastDays == days, palette.accent) {
                                     onUpdate { it.copy(playedInLastDays = days) }
                                 }
                             }
@@ -315,7 +315,7 @@ private fun SectionCard(
                         ChipRow {
                             listOf(null to "Any", 1 to "1+", 5 to "5+", 10 to "10+",
                                    25 to "25+", 50 to "50+").forEach { (count, label) ->
-                                NieroChip(label, config.minPlayCount == count, palette.accent) {
+                                NeiroChip(label, config.minPlayCount == count, palette.accent) {
                                     onUpdate { it.copy(minPlayCount = count) }
                                 }
                             }
@@ -337,13 +337,13 @@ private fun SectionCard(
                         }
                         FilterLabel("Year Range", palette.textSecondary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            NieroTextField(
+                            NeiroTextField(
                                 value = config.yearFrom?.toString() ?: "",
                                 onValueChange = { v -> onUpdate { it.copy(yearFrom = v.toIntOrNull()) } },
                                 label = "From",
                                 modifier = Modifier.weight(1f)
                             )
-                            NieroTextField(
+                            NeiroTextField(
                                 value = config.yearTo?.toString() ?: "",
                                 onValueChange = { v -> onUpdate { it.copy(yearTo = v.toIntOrNull()) } },
                                 label = "To",
@@ -360,7 +360,7 @@ private fun SectionCard(
                     ChipRow {
                         ArtistSortType.entries.forEach { sort ->
                             val isLastFmSort = sort == ArtistSortType.MOST_PLAYED || sort == ArtistSortType.RECENTLY_PLAYED
-                            NieroChip(
+                            NeiroChip(
                                 label = if (hasLastFm && isLastFmSort) "⬡ ${sort.displayName}" else sort.displayName,
                                 selected = config.artistSortType == sort,
                                 accent = palette.accent
@@ -378,13 +378,13 @@ private fun SectionCard(
                         FilterLabel("Last.fm Time Range", palette.textSecondary)
                         ChipRow {
                             LastFmPeriod.entries.forEach { period ->
-                                NieroChip(period.displayName, config.lastFmPeriod == period, palette.accent) {
+                                NeiroChip(period.displayName, config.lastFmPeriod == period, palette.accent) {
                                     onUpdate { it.copy(lastFmPeriod = period) }
                                 }
                             }
                         }
                     } else {
-                        NieroTextField(
+                        NeiroTextField(
                             value = config.artistGenre ?: "",
                             onValueChange = { v -> onUpdate { it.copy(artistGenre = v.takeIf { it.isNotBlank() }) } },
                             label = "Genre (leave empty for all)"
@@ -398,7 +398,7 @@ private fun SectionCard(
                     FilterLabel("Last.fm Time Range", palette.textSecondary)
                     ChipRow {
                         LastFmPeriod.entries.forEach { period ->
-                            NieroChip(period.displayName, config.lastFmPeriod == period, palette.accent) {
+                            NeiroChip(period.displayName, config.lastFmPeriod == period, palette.accent) {
                                 onUpdate { it.copy(lastFmPeriod = period) }
                             }
                         }
@@ -437,7 +437,7 @@ private fun ChipRow(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun NieroChip(
+private fun NeiroChip(
     label: String,
     selected: Boolean,
     accent: Color,
@@ -459,7 +459,7 @@ private fun NieroChip(
 }
 
 @Composable
-private fun NieroTextField(
+private fun NeiroTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,

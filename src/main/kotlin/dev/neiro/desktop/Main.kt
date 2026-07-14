@@ -5,7 +5,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import dev.neiro.desktop.player.Scrobbler
-import dev.neiro.desktop.ui.NieroApp
+import dev.neiro.desktop.ui.NeiroApp
 import kotlinx.coroutines.MainScope
 
 fun main() = application {
@@ -18,14 +18,14 @@ fun main() = application {
     Window(
         onCloseRequest = {
             Scrobbler.stop()
-            dev.neiro.desktop.connect.NieroConnectServer.stop()
+            dev.neiro.desktop.connect.NeiroConnectServer.stop()
             AppState.player.release()
             exitApplication()
         },
         title = "Neiro",
         state = windowState
     ) {
-        // NieroApp manages its own NieroDesktopTheme (dark/light from prefs)
-        NieroApp()
+        // NeiroApp manages its own NeiroDesktopTheme (dark/light from prefs)
+        NeiroApp()
     }
 }
