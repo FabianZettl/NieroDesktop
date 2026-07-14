@@ -62,6 +62,11 @@ data class LfmArtist(
 @Serializable data class LfmTopArtistsInner(val artist: List<LfmArtist> = emptyList())
 @Serializable data class LfmTopArtistsResponse(val topartists: LfmTopArtistsInner = LfmTopArtistsInner())
 
+@Serializable data class LfmLovedTrack(val name: String = "", val artist: LfmArtistRef = LfmArtistRef())
+@Serializable data class LfmLovedAttr(val page: String = "1", val totalPages: String = "1")
+@Serializable data class LfmLovedTracksInner(val track: List<LfmLovedTrack> = emptyList(), @SerialName("@attr") val attr: LfmLovedAttr = LfmLovedAttr())
+@Serializable data class LfmLovedTracksResponse(val lovedtracks: LfmLovedTracksInner = LfmLovedTracksInner())
+
 @Serializable data class LfmSession(val key: String = "", val name: String = "")
 @Serializable data class LfmSessionResponse(val session: LfmSession? = null)
 @Serializable data class LfmTokenResponse(val token: String? = null)
@@ -375,6 +380,27 @@ class LastFmClient {
                 parameter("format",   "json")
             }.body<LfmTopArtistsResponse>().topartists.artist
         }.getOrElse { emptyList() }
+
+    /** All of the user's loved tracks, paginated (capped at [maxPages] × 1000 to bound worst-case size). */
+    suspend fun getLovedTracks(username: String, maxPages: Int = 10): List<LfmLovedTrack> = runCatching {
+        val all = mutableListOf<LfmLovedTrack>()
+        var page = 1
+        while (page <= maxPages) {
+            val resp = http.get(BASE) {
+                parameter("method",  "user.getLovedTracks")
+                parameter("user",    username)
+                parameter("limit",   1000)
+                parameter("page",    page)
+                parameter("api_key", LASTFM_API_KEY)
+                parameter("format",  "json")
+            }.body<LfmLovedTracksResponse>().lovedtracks
+            all += resp.track
+            val totalPages = resp.attr.totalPages.toIntOrNull() ?: 1
+            if (page >= totalPages || resp.track.isEmpty()) break
+            page++
+        }
+        all
+    }.getOrElse { emptyList() }
 
     fun close() = http.close()
 }
