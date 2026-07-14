@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -36,6 +37,7 @@ import dev.neiro.desktop.AppState
 import dev.neiro.desktop.connect.NeiroConnectServer
 import dev.neiro.desktop.data.api.AlbumDto
 import dev.neiro.desktop.data.api.SongDto
+import dev.neiro.desktop.data.prefs.DesktopPreferences
 import dev.neiro.desktop.ui.theme.LocalNeiroDarkMode
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NeiroDivider
@@ -49,6 +51,7 @@ fun QueuePanel(visible: Boolean, onToggle: () -> Unit) {
     val client          by AppState.client.collectAsState()
     val playerState     by AppState.player.state.collectAsState()
     val mobileClients   by NeiroConnectServer.connectedClients.collectAsState()
+    val prefs           by DesktopPreferences.prefs.collectAsState()
 
     val song         = playerState.currentSong
     val queue        = playerState.queue
@@ -122,6 +125,17 @@ fun QueuePanel(visible: Boolean, onToggle: () -> Unit) {
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f)
                         )
+                        IconButton(
+                            onClick = { DesktopPreferences.save(prefs.copy(autoDjEnabled = !prefs.autoDjEnabled)) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.AutoMode,
+                                contentDescription = "AutoDJ",
+                                tint = if (prefs.autoDjEnabled) palette.accent else palette.textSecondary.copy(alpha = 0.6f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                         if (mobileClients > 0) {
                             Row(
                                 modifier = Modifier

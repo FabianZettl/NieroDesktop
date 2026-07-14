@@ -37,6 +37,7 @@ import dev.neiro.desktop.ui.Screen
 import dev.neiro.desktop.ui.theme.LocalNeiroDarkMode
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class NowPlayingTab { QUEUE, LYRICS, SIMILAR }
@@ -59,6 +60,17 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     var activeTab   by remember { mutableStateOf(NowPlayingTab.QUEUE) }
 
     val canStar = song != null
+
+    var sleepMenuExpanded by remember { mutableStateOf(false) }
+    var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000)
+            nowTick = System.currentTimeMillis()
+        }
+    }
+    val sleepRemainingMin = prefs.sleepTimerEndsAt.takeIf { it > nowTick }
+        ?.let { (it - nowTick) / 60_000L + 1 }
 
     LaunchedEffect(song?.id) {
         lyrics = null
@@ -92,11 +104,45 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 .padding(horizontal = 40.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Back button
-            Row(Modifier.fillMaxWidth()) {
+            // Back button + sleep timer
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.Default.KeyboardArrowDown, "Zurück",
                         tint = palette.textSecondary, modifier = Modifier.size(24.dp))
+                }
+                Box {
+                    IconButton(onClick = { sleepMenuExpanded = true }) {
+                        Icon(
+                            Icons.Default.Bedtime, "Sleep-Timer",
+                            tint = if (sleepRemainingMin != null) palette.accent else palette.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = sleepMenuExpanded,
+                        onDismissRequest = { sleepMenuExpanded = false },
+                        modifier = Modifier.background(if (isDark) palette.surface else Color.White)
+                    ) {
+                        listOf(15, 30, 45, 60).forEach { min ->
+                            DropdownMenuItem(
+                                text = { Text("$min Minuten", color = palette.textPrimary, fontSize = 13.sp) },
+                                onClick = {
+                                    dev.neiro.desktop.player.SleepTimer.set(min)
+                                    sleepMenuExpanded = false
+                                }
+                            )
+                        }
+                        if (sleepRemainingMin != null) {
+                            HorizontalDivider(color = palette.textSecondary.copy(alpha = 0.15f))
+                            DropdownMenuItem(
+                                text = { Text("Timer beenden (noch $sleepRemainingMin Min.)", color = palette.textPrimary, fontSize = 13.sp) },
+                                onClick = {
+                                    dev.neiro.desktop.player.SleepTimer.cancel()
+                                    sleepMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
                 }
             }
 

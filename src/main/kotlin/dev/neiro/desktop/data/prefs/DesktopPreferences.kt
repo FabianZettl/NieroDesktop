@@ -37,7 +37,9 @@ data class DesktopPrefs(
     // Podcasts (client-side: parsed directly from each show's RSS feed, no server support)
     val podcastSubscriptionsJson: String = "",
     // Sleep timer: epoch millis when playback should auto-pause; 0 = inactive
-    val sleepTimerEndsAt: Long = 0L
+    val sleepTimerEndsAt: Long = 0L,
+    // AutoDJ: when the queue runs out, keep playing by queueing similar tracks
+    val autoDjEnabled: Boolean = false
 )
 
 object DesktopPreferences {

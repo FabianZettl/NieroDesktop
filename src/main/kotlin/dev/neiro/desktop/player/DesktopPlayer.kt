@@ -95,6 +95,12 @@ class DesktopPlayer {
         playCurrentTrack()
     }
 
+    /** Appends tracks to the end of the current queue without interrupting playback (used by AutoDJ). */
+    fun appendToQueue(songs: List<SongDto>) {
+        if (songs.isEmpty()) return
+        _state.value = _state.value.copy(queue = _state.value.queue + songs)
+    }
+
     fun playNext() {
         val s = _state.value
         if (s.queueIndex + 1 < s.queue.size) {
