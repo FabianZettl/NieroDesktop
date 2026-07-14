@@ -7,6 +7,7 @@ import androidx.compose.ui.window.rememberWindowState
 import dev.neiro.desktop.mpris.MprisService
 import dev.neiro.desktop.player.Scrobbler
 import dev.neiro.desktop.ui.NeiroApp
+import dev.neiro.desktop.ui.handleGlobalKeyEvent
 import kotlinx.coroutines.MainScope
 
 fun main() = application {
@@ -26,7 +27,8 @@ fun main() = application {
             exitApplication()
         },
         title = "Neiro",
-        state = windowState
+        state = windowState,
+        onKeyEvent = ::handleGlobalKeyEvent
     ) {
         // NeiroApp manages its own NeiroDesktopTheme (dark/light from prefs)
         NeiroApp()
