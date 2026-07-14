@@ -8,6 +8,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -23,6 +24,16 @@ data class QrSyncPayload(
     val password: String,
     val homeSectionsJson: String = ""
 )
+
+/** Response to the initial /sync POST — lets the mobile app detect a Home layout conflict. */
+@Serializable
+data class QrSyncAck(
+    val homeSectionsJson: String,
+    val conflict: Boolean
+)
+
+@Serializable
+data class QrResolvePayload(val keepMobile: Boolean, val mobileHomeSectionsJson: String = "")
 
 /** State pushed to the UI once the mobile sends credentials. */
 sealed class SyncState {
@@ -60,6 +71,9 @@ class QrSyncServer {
         }
     }
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var pendingResolveJob: Job? = null
+
     fun start() {
         _state.value = SyncState.Waiting
         server = embeddedServer(CIO, port = port) {
@@ -77,15 +91,62 @@ class QrSyncServer {
                         _state.value = SyncState.Error("Invalid payload from mobile")
                         return@post
                     }
-                    call.respond(io.ktor.http.HttpStatusCode.OK, "ok")
-                    // Persist sections JSON so desktop HomeScreen picks it up immediately
-                    if (payload.homeSectionsJson.isNotBlank()) {
-                        val existing = dev.neiro.desktop.data.prefs.DesktopPreferences.prefs.value
+                    // Save credentials unconditionally — only the Home layout can conflict.
+                    val existing = dev.neiro.desktop.data.prefs.DesktopPreferences.prefs.value
+                    val desktopSections = existing.homeSectionsJson
+                    val conflict = payload.homeSectionsJson.isNotBlank() &&
+                        desktopSections.isNotBlank() &&
+                        desktopSections != payload.homeSectionsJson
+
+                    if (!conflict && payload.homeSectionsJson.isNotBlank()) {
+                        // No conflict — adopt mobile's layout immediately, as before.
                         dev.neiro.desktop.data.prefs.DesktopPreferences.save(
                             existing.copy(homeSectionsJson = payload.homeSectionsJson)
                         )
                     }
+                    call.respond(
+                        io.ktor.http.HttpStatusCode.OK,
+                        Json.encodeToString(QrSyncAck.serializer(), QrSyncAck(desktopSections, conflict))
+                    )
                     _state.value = SyncState.Received(payload)
+
+                    if (conflict) {
+                        // Keep the server alive briefly so the mobile app's follow-up choice
+                        // can reach us. If it never arrives, fall back to today's behavior
+                        // (adopt mobile's layout) rather than leaving things undecided.
+                        pendingResolveJob = scope.launch {
+                            delay(60_000)
+                            val cur = dev.neiro.desktop.data.prefs.DesktopPreferences.prefs.value
+                            dev.neiro.desktop.data.prefs.DesktopPreferences.save(
+                                cur.copy(homeSectionsJson = payload.homeSectionsJson)
+                            )
+                            stop()
+                        }
+                    } else {
+                        stop()
+                    }
+                }
+
+                post("/resolve") {
+                    val sentToken = call.request.queryParameters["token"]
+                    if (sentToken != token) {
+                        call.respond(io.ktor.http.HttpStatusCode.Forbidden, "invalid token")
+                        return@post
+                    }
+                    val resolve = runCatching { call.receive<QrResolvePayload>() }.getOrNull()
+                    if (resolve == null) {
+                        call.respond(io.ktor.http.HttpStatusCode.BadRequest, "bad payload")
+                        return@post
+                    }
+                    pendingResolveJob?.cancel()
+                    if (resolve.keepMobile && resolve.mobileHomeSectionsJson.isNotBlank()) {
+                        val cur = dev.neiro.desktop.data.prefs.DesktopPreferences.prefs.value
+                        dev.neiro.desktop.data.prefs.DesktopPreferences.save(
+                            cur.copy(homeSectionsJson = resolve.mobileHomeSectionsJson)
+                        )
+                    }
+                    // else: keep desktop's own layout — nothing to do
+                    call.respond(io.ktor.http.HttpStatusCode.OK, "ok")
                     stop()
                 }
             }
@@ -93,6 +154,8 @@ class QrSyncServer {
     }
 
     fun stop() {
+        pendingResolveJob?.cancel()
+        pendingResolveJob = null
         server?.stop(500, 1000)
         server = null
     }

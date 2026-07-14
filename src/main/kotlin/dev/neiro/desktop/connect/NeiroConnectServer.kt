@@ -51,6 +51,12 @@ data class CastPayload(
     val startPositionMs: Long = 0L
 )
 
+@Serializable
+data class HomeLayoutPayload(val homeSectionsJson: String)
+
+@Serializable
+data class HomeLayoutPush(val homeSectionsJson: String, val type: String = "homeLayout")
+
 // ── Server ────────────────────────────────────────────────────────────────────
 
 object NeiroConnectServer {
@@ -115,6 +121,21 @@ object NeiroConnectServer {
                     call.respond(HttpStatusCode.OK, "ok")
                 }
 
+                // ── REST: Home layout pushed from mobile ──────────────────────
+                post("/api/homeLayout") {
+                    if (call.request.queryParameters["token"] != token) {
+                        call.respond(HttpStatusCode.Forbidden); return@post
+                    }
+                    val payload = runCatching { call.receive<HomeLayoutPayload>() }.getOrElse {
+                        call.respond(HttpStatusCode.BadRequest, "bad payload"); return@post
+                    }
+                    if (payload.homeSectionsJson.isNotBlank()) {
+                        val cur = DesktopPreferences.prefs.value
+                        DesktopPreferences.save(cur.copy(homeSectionsJson = payload.homeSectionsJson))
+                    }
+                    call.respond(HttpStatusCode.OK, "ok")
+                }
+
                 // ── REST: cast songs from mobile ──────────────────────────────
                 post("/api/cast") {
                     if (call.request.queryParameters["token"] != token) {
@@ -170,6 +191,22 @@ object NeiroConnectServer {
     }
 
     fun restart(scope: CoroutineScope) { stop(); start(scope) }
+
+    /** Pushes the desktop's current Home layout to all connected mobile clients. Returns false if none are connected. */
+    suspend fun pushHomeLayout(homeSectionsJson: String): Boolean {
+        if (sessions.isEmpty()) return false
+        val payload = json.encodeToString(HomeLayoutPush(homeSectionsJson = homeSectionsJson))
+        var anySent = false
+        val dead = mutableListOf<DefaultWebSocketSession>()
+        sessions.forEach { session ->
+            runCatching { session.outgoing.send(Frame.Text(payload)) }
+                .onSuccess { anySent = true }
+                .onFailure { dead += session }
+        }
+        sessions.removeAll(dead.toSet())
+        connectedClients.value = sessions.size
+        return anySent
+    }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 

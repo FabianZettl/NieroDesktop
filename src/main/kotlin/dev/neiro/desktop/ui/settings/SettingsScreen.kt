@@ -346,6 +346,32 @@ fun SettingsScreen(onDone: () -> Unit) {
                         scope.launch { AppState.restartConnect(scope) }
                     }) { Text("Neustart", color = palette.accent, fontSize = 12.sp) }
                 }
+
+                Spacer(Modifier.height(12.dp))
+                var pushResult by remember { mutableStateOf<String?>(null) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        enabled = connectedClients > 0,
+                        onClick = {
+                            scope.launch {
+                                val json = DesktopPreferences.prefs.value.homeSectionsJson
+                                val ok = dev.neiro.desktop.connect.NeiroConnectServer.pushHomeLayout(json)
+                                pushResult = if (ok) "Home-Layout gesendet" else "Fehlgeschlagen"
+                                kotlinx.coroutines.delay(3000)
+                                pushResult = null
+                            }
+                        }
+                    ) {
+                        Text(
+                            "Home-Layout an Handy senden",
+                            color = if (connectedClients > 0) palette.accent else palette.textSecondary.copy(alpha = 0.4f),
+                            fontSize = 12.sp
+                        )
+                    }
+                    pushResult?.let {
+                        Text(it, color = palette.textSecondary, fontSize = 12.sp)
+                    }
+                }
             }
         }
 
