@@ -7,6 +7,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material3.*
@@ -26,6 +29,7 @@ import dev.neiro.desktop.data.api.PlaylistDto
 import dev.neiro.desktop.data.api.SongDto
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
 import dev.neiro.desktop.ui.theme.NeiroSurfaceHigh
+import kotlinx.coroutines.launch
 
 @Composable
 fun PlaylistDetailScreen(
@@ -34,13 +38,18 @@ fun PlaylistDetailScreen(
 ) {
     val palette = LocalNeiroPalette.current
     val client  by AppState.client.collectAsState()
+    val scope   = rememberCoroutineScope()
 
     var playlist by remember { mutableStateOf<PlaylistDto?>(null) }
     var loading  by remember { mutableStateOf(true) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
+    suspend fun reload() { playlist = client?.getPlaylist(playlistId) }
 
     LaunchedEffect(playlistId) {
         loading = true
-        playlist = client?.getPlaylist(playlistId)
+        reload()
         loading = false
     }
 
@@ -112,13 +121,28 @@ fun PlaylistDetailScreen(
                     fontSize = 14.sp
                 )
                 Spacer(Modifier.height(4.dp))
-                Button(
-                    onClick = { AppState.player.playQueue(songs) },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
-                ) {
-                    Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Abspielen")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { AppState.player.playQueue(songs) },
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Abspielen")
+                    }
+                    OutlinedButton(onClick = { showRenameDialog = true }) {
+                        Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Umbenennen")
+                    }
+                    OutlinedButton(
+                        onClick = { showDeleteDialog = true },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Icon(Icons.Default.Delete, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Löschen")
+                    }
                 }
             }
         }
@@ -159,15 +183,72 @@ fun PlaylistDetailScreen(
                 PlaylistTrackRow(
                     index  = index + 1,
                     song   = song,
-                    onClick = { AppState.player.playQueue(songs, index) }
+                    onClick = { AppState.player.playQueue(songs, index) },
+                    onRemove = {
+                        scope.launch {
+                            client?.removeFromPlaylist(playlistId, listOf(index))
+                            reload()
+                        }
+                    }
                 )
             }
         }
     }
+
+    if (showRenameDialog) {
+        var newName by remember { mutableStateOf(playlist?.name ?: "") }
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("Playlist umbenennen") },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            client?.renamePlaylist(playlistId, newName)
+                            reload()
+                        }
+                        showRenameDialog = false
+                    },
+                    enabled = newName.isNotBlank()
+                ) { Text("Speichern") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) { Text("Abbrechen") }
+            }
+        )
+    }
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("„${playlist?.name}“ löschen?") },
+            text = { Text("Diese Playlist wird endgültig gelöscht.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        client?.deletePlaylist(playlistId)
+                        onBack()
+                    }
+                    showDeleteDialog = false
+                }) { Text("Löschen", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) { Text("Abbrechen") }
+            }
+        )
+    }
 }
 
 @Composable
-private fun PlaylistTrackRow(index: Int, song: SongDto, onClick: () -> Unit) {
+private fun PlaylistTrackRow(index: Int, song: SongDto, onClick: () -> Unit, onRemove: () -> Unit) {
     val palette = LocalNeiroPalette.current
     val client  by AppState.client.collectAsState()
 
@@ -231,5 +312,14 @@ private fun PlaylistTrackRow(index: Int, song: SongDto, onClick: () -> Unit) {
             fontSize = 12.sp,
             modifier = Modifier.width(48.dp)
         )
+
+        IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = "Entfernen",
+                tint = palette.textSecondary.copy(alpha = 0.5f),
+                modifier = Modifier.size(14.dp)
+            )
+        }
     }
 }

@@ -41,8 +41,12 @@ class SubsonicClient(
             .digest(input.toByteArray())
             .joinToString("") { "%02x".format(it) }
 
-    private suspend fun get(endpoint: String, params: Map<String, String> = emptyMap()): SubsonicResponse {
-        val allParams = authParams() + params
+    private suspend fun get(endpoint: String, params: Map<String, String> = emptyMap()): SubsonicResponse =
+        get(endpoint, params.toList())
+
+    /** List-based overload — needed for params that repeat (e.g. songId=x&songId=y). */
+    private suspend fun get(endpoint: String, params: List<Pair<String, String>>): SubsonicResponse {
+        val allParams = authParams().toList() + params
         val url = "${serverUrl.trimEnd('/')}/rest/$endpoint"
         val resp: SubsonicApiResponse = http.get(url) {
             allParams.forEach { (k, v) -> parameter(k, v) }
@@ -89,6 +93,39 @@ class SubsonicClient(
         get("getPlaylist", mapOf("id" to id)).playlist
     }.getOrNull()
 
+    suspend fun createPlaylist(name: String, songIds: List<String> = emptyList()): PlaylistDto? = runCatching {
+        val params = buildList {
+            add("name" to name)
+            songIds.forEach { add("songId" to it) }
+        }
+        get("createPlaylist", params).playlist
+    }.getOrNull()
+
+    suspend fun deletePlaylist(id: String): Boolean = runCatching {
+        get("deletePlaylist", mapOf("id" to id)).status == "ok"
+    }.getOrElse { false }
+
+    suspend fun renamePlaylist(id: String, name: String): Boolean = runCatching {
+        get("updatePlaylist", mapOf("playlistId" to id, "name" to name)).status == "ok"
+    }.getOrElse { false }
+
+    suspend fun addToPlaylist(id: String, songIds: List<String>): Boolean = runCatching {
+        val params = buildList {
+            add("playlistId" to id)
+            songIds.forEach { add("songIdToAdd" to it) }
+        }
+        get("updatePlaylist", params).status == "ok"
+    }.getOrElse { false }
+
+    /** [songIndexes] are 0-based positions within the playlist's current track list. */
+    suspend fun removeFromPlaylist(id: String, songIndexes: List<Int>): Boolean = runCatching {
+        val params = buildList {
+            add("playlistId" to id)
+            songIndexes.forEach { add("songIndexToRemove" to it.toString()) }
+        }
+        get("updatePlaylist", params).status == "ok"
+    }.getOrElse { false }
+
     fun streamUrl(songId: String, maxBitRate: Int = 0, format: String? = null): String {
         val salt = "desktopstream"
         val token = md5(password + salt)
@@ -121,6 +158,14 @@ class SubsonicClient(
     suspend fun getStarred(): StarredResult = runCatching {
         get("getStarred2").starred2 ?: StarredResult()
     }.getOrElse { StarredResult() }
+
+    suspend fun star(id: String): Boolean = runCatching {
+        get("star", mapOf("id" to id)).status == "ok"
+    }.getOrElse { false }
+
+    suspend fun unstar(id: String): Boolean = runCatching {
+        get("unstar", mapOf("id" to id)).status == "ok"
+    }.getOrElse { false }
 
     suspend fun getGenres(): List<GenreDto> = runCatching {
         get("getGenres").genres?.genres ?: emptyList()

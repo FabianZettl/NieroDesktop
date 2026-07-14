@@ -19,7 +19,8 @@ data class SongDto(
     val track: Int? = null,
     val year: Int? = null,
     val bitRate: Int? = null,
-    val suffix: String = ""
+    val suffix: String = "",
+    val starred: String? = null
 )
 
 @Serializable
@@ -55,7 +56,8 @@ data class ArtistIndexEntry(
     val id: String = "",
     val name: String = "",
     val albumCount: Int = 0,
-    val coverArt: String? = null
+    val coverArt: String? = null,
+    val starred: String? = null
 )
 
 @Serializable

@@ -7,8 +7,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -257,6 +260,39 @@ private fun TrackRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        var isStarred by remember(song.id) { mutableStateOf(song.starred != null) }
+        var showAddToPlaylist by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        IconButton(
+            onClick = {
+                scope.launch {
+                    isStarred = dev.neiro.desktop.data.FavoritesManager.toggleTrackFavorite(song, isStarred)
+                }
+            },
+            modifier = Modifier.size(28.dp)
+        ) {
+            Icon(
+                if (isStarred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = "Favorit",
+                tint = if (isStarred) palette.accent else palette.textSecondary.copy(alpha = 0.5f),
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        IconButton(onClick = { showAddToPlaylist = true }, modifier = Modifier.size(28.dp)) {
+            Icon(
+                Icons.Default.PlaylistAdd,
+                contentDescription = "Zu Playlist hinzufügen",
+                tint = palette.textSecondary.copy(alpha = 0.5f),
+                modifier = Modifier.size(17.dp)
+            )
+        }
+        if (showAddToPlaylist) {
+            dev.neiro.desktop.ui.components.AddToPlaylistDialog(
+                songIds = listOf(song.id),
+                onDismiss = { showAddToPlaylist = false }
+            )
+        }
+        Spacer(Modifier.width(4.dp))
         val dur = song.duration
         if (dur > 0) {
             Text(

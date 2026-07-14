@@ -108,7 +108,9 @@ fun NeiroApp() {
                         is Screen.AllArtists -> ArtistsScreen(
                             onArtistClick = { NavigationState.navigate(Screen.Artist(it.id, it.name)) }
                         )
-                        is Screen.Playlists -> PlaylistsScreen()
+                        is Screen.Playlists -> PlaylistsScreen(
+                            onOpenPlaylist = { NavigationState.navigate(Screen.PlaylistDetail(it.id, it.name)) }
+                        )
                         is Screen.Search -> SearchScreen(
                             onAlbumClick  = { NavigationState.navigate(Screen.Album(it.id, it.name)) },
                             onArtistClick = { NavigationState.navigate(Screen.Artist(it.id, it.name)) }

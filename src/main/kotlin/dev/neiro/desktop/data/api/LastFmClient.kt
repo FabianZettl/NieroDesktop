@@ -353,6 +353,17 @@ class LastFmClient {
             true
         }.getOrElse { false }
 
+    suspend fun unloveTrack(trackName: String, artistName: String, sessionKey: String): Boolean =
+        runCatching {
+            val params = mapOf("method" to "track.unlove", "track" to trackName, "artist" to artistName, "api_key" to LASTFM_API_KEY, "sk" to sessionKey)
+            http.post(BASE) {
+                params.forEach { (k, v) -> parameter(k, v) }
+                parameter("api_sig", apiSig(params))
+                parameter("format", "json")
+            }
+            true
+        }.getOrElse { false }
+
     suspend fun getTopArtists(username: String, period: String = "1month", limit: Int = 20): List<LfmArtist> =
         runCatching {
             http.get(BASE) {

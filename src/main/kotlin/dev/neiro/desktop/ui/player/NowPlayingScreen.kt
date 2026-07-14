@@ -53,12 +53,12 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     val song     = playerState.currentSong
     val coverUrl = song?.coverArt?.let { client?.coverArtUrl(it, size = 600) }
 
-    var isLoved     by remember(song?.id) { mutableStateOf(false) }
+    var isStarred   by remember(song?.id) { mutableStateOf(song?.starred != null) }
     var lyrics      by remember(song?.id) { mutableStateOf<StructuredLyrics?>(null) }
     var similarSongs by remember(song?.id) { mutableStateOf<List<SongDto>>(emptyList()) }
     var activeTab   by remember { mutableStateOf(NowPlayingTab.QUEUE) }
 
-    val canLove = prefs.lastFmSessionKey.isNotBlank() && song != null
+    val canStar = song != null
 
     LaunchedEffect(song?.id) {
         lyrics = null
@@ -164,19 +164,17 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                     }
                 }
 
-                if (canLove) {
+                if (canStar) {
                     IconButton(onClick = {
+                        val s = song ?: return@IconButton
                         scope.launch {
-                            if (song != null) {
-                                LastFmClient().loveTrack(song.title, song.artist ?: "", prefs.lastFmSessionKey)
-                                isLoved = !isLoved
-                            }
+                            isStarred = dev.neiro.desktop.data.FavoritesManager.toggleTrackFavorite(s, isStarred)
                         }
                     }) {
                         Icon(
-                            if (isLoved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            if (isStarred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             "Favorit",
-                            tint = if (isLoved) palette.accent else palette.textSecondary,
+                            tint = if (isStarred) palette.accent else palette.textSecondary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
