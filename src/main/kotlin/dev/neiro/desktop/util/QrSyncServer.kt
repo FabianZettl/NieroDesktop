@@ -104,22 +104,22 @@ class QrSyncServer {
                             existing.copy(homeSectionsJson = payload.homeSectionsJson)
                         )
                     }
-                    call.respond(
-                        io.ktor.http.HttpStatusCode.OK,
-                        Json.encodeToString(QrSyncAck.serializer(), QrSyncAck(desktopSections, conflict))
+                    // respondText, not respond() — with ContentNegotiation{json()} installed,
+                    // call.respond(status, aString) would JSON-encode the string itself
+                    // (wrapping already-JSON text in quotes), which the client can't parse back.
+                    call.respondText(
+                        Json.encodeToString(QrSyncAck.serializer(), QrSyncAck(desktopSections, conflict)),
+                        io.ktor.http.ContentType.Application.Json
                     )
                     _state.value = SyncState.Received(payload)
 
                     if (conflict) {
                         // Keep the server alive briefly so the mobile app's follow-up choice
-                        // can reach us. If it never arrives, fall back to today's behavior
-                        // (adopt mobile's layout) rather than leaving things undecided.
+                        // can reach us. If it never arrives, do nothing — leave the desktop's
+                        // own layout untouched rather than guessing. Silently overwriting a
+                        // deliberately configured layout is worse than requiring a retry.
                         pendingResolveJob = scope.launch {
                             delay(60_000)
-                            val cur = dev.neiro.desktop.data.prefs.DesktopPreferences.prefs.value
-                            dev.neiro.desktop.data.prefs.DesktopPreferences.save(
-                                cur.copy(homeSectionsJson = payload.homeSectionsJson)
-                            )
                             stop()
                         }
                     } else {
