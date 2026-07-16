@@ -79,6 +79,12 @@ compose.desktop {
             packageVersion = "0.3.0"
             description = "Neiro — OpenSubsonic Music Player"
             vendor = "Fabian Zettl"
+            // jdeps-based auto-detection under-provisioned the runtime (missing jdk.unsupported
+            // and others) — dbus-java's native transport uses them reflectively, so jdeps can't
+            // see the dependency, and MPRIS silently failed to start only in the packaged app
+            // (never under `gradle run`, which uses the full system JDK). Bundle everything
+            // instead of chasing the exact missing module set.
+            includeAllModules = true
             linux {
                 iconFile.set(project.file("src/main/resources/icon.png"))
                 appCategory = "Audio"
