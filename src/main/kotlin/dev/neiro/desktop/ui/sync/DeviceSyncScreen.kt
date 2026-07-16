@@ -3,9 +3,11 @@ package dev.neiro.desktop.ui.sync
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -17,18 +19,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import dev.neiro.desktop.AppState
 import dev.neiro.desktop.data.prefs.DesktopPreferences
+import dev.neiro.desktop.data.prefs.DeviceProfile
 import dev.neiro.desktop.sync.DeviceSyncEngine
 import dev.neiro.desktop.sync.ScrobbleImportEngine
 import dev.neiro.desktop.sync.ScrobbleImportProgress
 import dev.neiro.desktop.sync.SyncProgress
 import dev.neiro.desktop.ui.theme.LocalNeiroDarkMode
 import dev.neiro.desktop.ui.theme.LocalNeiroPalette
+import dev.neiro.desktop.ui.theme.NeiroPalette
 import kotlinx.coroutines.MainScope
+import java.io.File
 
 @Composable
 fun DeviceSyncScreen() {
@@ -39,10 +46,12 @@ fun DeviceSyncScreen() {
     val client   by AppState.client.collectAsState()
     var forceResync by remember { mutableStateOf(false) }
 
+    val activeProfile = prefs.activeDeviceProfile
+
     var deviceStats by remember { mutableStateOf<dev.neiro.desktop.sync.DeviceStats?>(null) }
-    LaunchedEffect(prefs.devicePath, progress is SyncProgress.Done) {
-        deviceStats = prefs.devicePath.takeIf { it.isNotBlank() }
-            ?.let { DeviceSyncEngine.computeDeviceStats(java.io.File(it)) }
+    LaunchedEffect(activeProfile?.devicePath, progress is SyncProgress.Done) {
+        deviceStats = activeProfile?.devicePath?.takeIf { it.isNotBlank() }
+            ?.let { DeviceSyncEngine.computeDeviceStats(File(it)) }
     }
 
     val cardBg     = if (isDark) palette.surface.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.82f)
@@ -63,6 +72,89 @@ fun DeviceSyncScreen() {
                 color = palette.textSecondary, fontSize = 13.sp
             )
 
+            // ── Device profiles ──────────────────────────────────────────────
+            SyncCard(cardBg, cardBorder) {
+                SyncGroupLabel("Devices")
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    prefs.deviceProfiles.forEach { p ->
+                        DeviceProfileChip(
+                            profile  = p,
+                            selected = p.id == prefs.activeDeviceProfileId,
+                            onClick  = { DesktopPreferences.setActiveDeviceProfile(p.id) },
+                            palette  = palette,
+                            isDark   = isDark
+                        )
+                    }
+                    IconButton(onClick = {
+                        DesktopPreferences.addDeviceProfile("Device ${prefs.deviceProfiles.size + 1}")
+                    }) {
+                        Icon(Icons.Default.AddCircle, "Add device", tint = palette.accent, modifier = Modifier.size(28.dp))
+                    }
+                }
+
+                if (activeProfile == null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Add a device to configure sync settings.",
+                        color = palette.textSecondary.copy(alpha = 0.7f), fontSize = 12.sp
+                    )
+                } else {
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(color = palette.textSecondary.copy(alpha = 0.12f))
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(palette.surface)
+                                .border(0.5.dp, cardBorder, CircleShape)
+                                .clickable {
+                                    pickImageFile()?.let { path ->
+                                        DesktopPreferences.updateDeviceProfile(activeProfile.copy(photoPath = path))
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (activeProfile.photoPath != null) {
+                                AsyncImage(
+                                    model = File(activeProfile.photoPath),
+                                    contentDescription = activeProfile.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(Icons.Default.PhotoCamera, null, tint = palette.textSecondary.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        OutlinedTextField(
+                            value = activeProfile.name,
+                            onValueChange = { DesktopPreferences.updateDeviceProfile(activeProfile.copy(name = it)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor   = palette.accent,
+                                unfocusedBorderColor = palette.textSecondary.copy(alpha = 0.3f),
+                                cursorColor          = palette.accent
+                            ),
+                            textStyle = LocalTextStyle.current.copy(color = palette.textPrimary, fontSize = 13.sp)
+                        )
+                        if (prefs.deviceProfiles.size > 1) {
+                            IconButton(onClick = { DesktopPreferences.deleteDeviceProfile(activeProfile.id) }) {
+                                Icon(Icons.Default.Delete, "Remove device", tint = Color(0xFFE57373), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (activeProfile == null) return@Column
+
             // ── Device path ───────────────────────────────────────────────────
             SyncCard(cardBg, cardBorder) {
                 SyncGroupLabel("Device")
@@ -71,8 +163,8 @@ fun DeviceSyncScreen() {
                     Icon(Icons.Default.Usb, null, tint = palette.accent, modifier = Modifier.size(20.dp))
                     Text("Device path", color = palette.textSecondary, fontSize = 13.sp, modifier = Modifier.width(120.dp))
                     OutlinedTextField(
-                        value = prefs.devicePath,
-                        onValueChange = { DesktopPreferences.save(prefs.copy(devicePath = it)) },
+                        value = activeProfile.devicePath,
+                        onValueChange = { DesktopPreferences.updateDeviceProfile(activeProfile.copy(devicePath = it)) },
                         placeholder = {
                             Text("/media/user/ROCKBOX", fontSize = 13.sp, color = palette.textSecondary.copy(alpha = 0.45f))
                         },
@@ -86,9 +178,9 @@ fun DeviceSyncScreen() {
                         textStyle = LocalTextStyle.current.copy(color = palette.textPrimary, fontSize = 13.sp)
                     )
                 }
-                if (prefs.devicePath.isNotBlank()) {
-                    val exists = remember(prefs.devicePath) {
-                        java.io.File(prefs.devicePath).let { it.exists() && it.isDirectory }
+                if (activeProfile.devicePath.isNotBlank()) {
+                    val exists = remember(activeProfile.devicePath) {
+                        File(activeProfile.devicePath).let { it.exists() && it.isDirectory }
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -142,8 +234,8 @@ fun DeviceSyncScreen() {
                     Icon(Icons.Default.FolderOpen, null, tint = palette.accent, modifier = Modifier.size(20.dp))
                     Text("Template", color = palette.textSecondary, fontSize = 13.sp, modifier = Modifier.width(120.dp))
                     OutlinedTextField(
-                        value = prefs.deviceFolderTemplate,
-                        onValueChange = { DesktopPreferences.save(prefs.copy(deviceFolderTemplate = it)) },
+                        value = activeProfile.folderTemplate,
+                        onValueChange = { DesktopPreferences.updateDeviceProfile(activeProfile.copy(folderTemplate = it)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -159,7 +251,7 @@ fun DeviceSyncScreen() {
                     "Variables: {artist}  {album}  {title}  {track}  {track:02d}  {year}",
                     color = palette.textSecondary.copy(alpha = 0.55f), fontSize = 11.sp
                 )
-                val previewPath = prefs.deviceFolderTemplate
+                val previewPath = activeProfile.folderTemplate
                     .replace("{artist}", "The Cure")
                     .replace("{album}", "Disintegration")
                     .replace("{track:02d}", "01")
@@ -185,28 +277,28 @@ fun DeviceSyncScreen() {
                 SyncLabelRow("Convert to") {
                     SyncDropdown(
                         options   = formats,
-                        selected  = prefs.deviceConvertFormat,
-                        onSelect  = { DesktopPreferences.save(prefs.copy(deviceConvertFormat = it)) },
+                        selected  = activeProfile.convertFormat,
+                        onSelect  = { DesktopPreferences.updateDeviceProfile(activeProfile.copy(convertFormat = it)) },
                         isDark    = isDark
                     )
                 }
 
-                if (prefs.deviceConvertFormat != "original") {
+                if (activeProfile.convertFormat != "original") {
                     Spacer(Modifier.height(10.dp))
                     val bitrates = listOf(128 to "128 kbps", 192 to "192 kbps", 256 to "256 kbps", 320 to "320 kbps")
                     SyncLabelRow("Bitrate") {
                         SyncDropdown(
                             options  = bitrates,
-                            selected = prefs.deviceConvertBitrate,
-                            onSelect = { DesktopPreferences.save(prefs.copy(deviceConvertBitrate = it)) },
+                            selected = activeProfile.convertBitrate,
+                            onSelect = { DesktopPreferences.updateDeviceProfile(activeProfile.copy(convertBitrate = it)) },
                             isDark   = isDark
                         )
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
-                            checked = prefs.deviceConvertOnlyLossless,
-                            onCheckedChange = { DesktopPreferences.save(prefs.copy(deviceConvertOnlyLossless = it)) },
+                            checked = activeProfile.convertOnlyLossless,
+                            onCheckedChange = { DesktopPreferences.updateDeviceProfile(activeProfile.copy(convertOnlyLossless = it)) },
                             colors = CheckboxDefaults.colors(checkedColor = palette.accent)
                         )
                         Spacer(Modifier.width(4.dp))
@@ -244,14 +336,14 @@ fun DeviceSyncScreen() {
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
-                        checked = prefs.deviceSyncPlaylists,
-                        onCheckedChange = { DesktopPreferences.save(prefs.copy(deviceSyncPlaylists = it)) },
+                        checked = activeProfile.syncPlaylists,
+                        onCheckedChange = { DesktopPreferences.updateDeviceProfile(activeProfile.copy(syncPlaylists = it)) },
                         colors = CheckboxDefaults.colors(checkedColor = palette.accent)
                     )
                     Spacer(Modifier.width(4.dp))
                     Text("Sync playlists as M3U files", color = palette.textPrimary, fontSize = 13.sp)
                 }
-                if (prefs.deviceSyncPlaylists) {
+                if (activeProfile.syncPlaylists) {
                     Text(
                         "Saved to {device}/Playlists/ with relative paths to synced tracks.",
                         color = palette.textSecondary.copy(alpha = 0.55f), fontSize = 11.sp,
@@ -267,8 +359,8 @@ fun DeviceSyncScreen() {
                 listOf("folder" to "Save as folder.jpg", "none" to "Do not sync cover art").forEach { (value, label) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(
-                            selected  = prefs.deviceCoverArt == value,
-                            onClick   = { DesktopPreferences.save(prefs.copy(deviceCoverArt = value)) },
+                            selected  = activeProfile.coverArt == value,
+                            onClick   = { DesktopPreferences.updateDeviceProfile(activeProfile.copy(coverArt = value)) },
                             colors    = RadioButtonDefaults.colors(selectedColor = palette.accent)
                         )
                         Spacer(Modifier.width(4.dp))
@@ -287,9 +379,9 @@ fun DeviceSyncScreen() {
                 )
                 Spacer(Modifier.height(10.dp))
 
-                val guessedLogPath = remember(prefs.devicePath) {
-                    java.io.File(prefs.devicePath).parentFile
-                        ?.let { java.io.File(it, ".scrobbler.log").path }
+                val guessedLogPath = remember(activeProfile.devicePath) {
+                    File(activeProfile.devicePath).parentFile
+                        ?.let { File(it, ".scrobbler.log").path }
                         ?: ""
                 }
 
@@ -332,10 +424,10 @@ fun DeviceSyncScreen() {
                     is ScrobbleImportProgress.Idle -> {
                         val preview = remember(effectiveLogPath, importProgress) {
                             effectiveLogPath.takeIf { it.isNotBlank() }
-                                ?.let { ScrobbleImportEngine.peek(java.io.File(it)) }
+                                ?.let { ScrobbleImportEngine.peek(File(it)) }
                         }
                         val lastFmConnected = prefs.lastFmSessionKey.isNotBlank()
-                        val logExists = effectiveLogPath.isNotBlank() && java.io.File(effectiveLogPath).isFile
+                        val logExists = effectiveLogPath.isNotBlank() && File(effectiveLogPath).isFile
                         val canScrobble = lastFmConnected && logExists && (preview?.toSubmit?.isNotEmpty() == true)
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -352,7 +444,7 @@ fun DeviceSyncScreen() {
                             )
                             Button(
                                 onClick = {
-                                    ScrobbleImportEngine.start(MainScope(), java.io.File(effectiveLogPath), prefs.lastFmSessionKey)
+                                    ScrobbleImportEngine.start(MainScope(), File(effectiveLogPath), prefs.lastFmSessionKey)
                                 },
                                 enabled = canScrobble,
                                 colors = ButtonDefaults.buttonColors(
@@ -416,19 +508,20 @@ fun DeviceSyncScreen() {
         ) {
             when (val p = progress) {
                 is SyncProgress.Idle -> {
-                    val ready = prefs.devicePath.isNotBlank() && client != null
+                    val ready = activeProfile != null && activeProfile.devicePath.isNotBlank() && client != null
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             when {
-                                client == null -> "Not connected to server"
-                                !ready         -> "Enter a device path above"
-                                else           -> "Ready to sync"
+                                client == null    -> "Not connected to server"
+                                activeProfile == null -> "Add a device above"
+                                !ready             -> "Enter a device path above"
+                                else               -> "Ready to sync"
                             },
                             color = palette.textSecondary, fontSize = 13.sp
                         )
                         Spacer(Modifier.weight(1f))
                         Button(
-                            onClick = { client?.let { DeviceSyncEngine.start(MainScope(), it, prefs, forceResync) } },
+                            onClick = { val c = client; if (c != null && activeProfile != null) DeviceSyncEngine.start(MainScope(), c, activeProfile, forceResync) },
                             enabled = ready,
                             colors  = ButtonDefaults.buttonColors(
                                 containerColor         = palette.accent,
@@ -510,8 +603,68 @@ fun DeviceSyncScreen() {
 
 // ── Private helpers ───────────────────────────────────────────────────────────
 
+/** Opens a native file picker restricted to common image types. Returns null if cancelled. */
+private fun pickImageFile(): String? {
+    val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Choose device photo", java.awt.FileDialog.LOAD)
+    dialog.setFilenameFilter { _, name ->
+        name.lowercase().let { it.endsWith(".png") || it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".webp") }
+    }
+    dialog.isVisible = true
+    val name = dialog.file ?: return null
+    val dir = dialog.directory ?: return null
+    return File(dir, name).absolutePath
+}
+
 @Composable
-private fun DeviceStatItem(value: String, label: String, palette: dev.neiro.desktop.ui.theme.NeiroPalette) {
+private fun DeviceProfileChip(
+    profile: DeviceProfile,
+    selected: Boolean,
+    onClick: () -> Unit,
+    palette: NeiroPalette,
+    isDark: Boolean
+) {
+    val bg = if (selected) palette.accent.copy(alpha = 0.15f) else (if (isDark) palette.surface.copy(alpha = 0.5f) else Color.White)
+    val border = if (selected) palette.accent else palette.textSecondary.copy(alpha = 0.25f)
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(20.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(22.dp).clip(CircleShape).background(palette.surface),
+            contentAlignment = Alignment.Center
+        ) {
+            if (profile.photoPath != null) {
+                AsyncImage(
+                    model = File(profile.photoPath),
+                    contentDescription = profile.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(Icons.Default.Usb, null, tint = palette.textSecondary.copy(alpha = 0.6f), modifier = Modifier.size(12.dp))
+            }
+        }
+        Text(
+            profile.name,
+            color = if (selected) palette.accent else palette.textPrimary,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
+
+@Composable
+private fun DeviceStatItem(value: String, label: String, palette: NeiroPalette) {
     Column {
         Text(value, color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text(label, color = palette.textSecondary, fontSize = 11.sp)

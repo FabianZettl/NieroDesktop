@@ -2,7 +2,7 @@ package dev.neiro.desktop.sync
 
 import dev.neiro.desktop.data.api.SongDto
 import dev.neiro.desktop.data.api.SubsonicClient
-import dev.neiro.desktop.data.prefs.DesktopPrefs
+import dev.neiro.desktop.data.prefs.DeviceProfile
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.request.*
@@ -92,10 +92,10 @@ object DeviceSyncEngine {
     /** Below this, refuse to start a sync — almost certain to fail partway through anyway. */
     private const val MIN_FREE_BYTES = 100L * 1024 * 1024
 
-    fun start(scope: CoroutineScope, client: SubsonicClient, prefs: DesktopPrefs, forceResync: Boolean = false) {
+    fun start(scope: CoroutineScope, client: SubsonicClient, profile: DeviceProfile, forceResync: Boolean = false) {
         if (job?.isActive == true) return
         job = scope.launch(Dispatchers.IO) {
-            runSync(client, prefs, forceResync)
+            runSync(client, profile, forceResync)
         }
     }
 
@@ -133,10 +133,10 @@ object DeviceSyncEngine {
         }
     }
 
-    private suspend fun CoroutineScope.runSync(client: SubsonicClient, prefs: DesktopPrefs, forceResync: Boolean) {
-        val deviceDir = File(prefs.devicePath)
-        if (prefs.devicePath.isBlank() || !deviceDir.isDirectory) {
-            _progress.value = SyncProgress.Failed("Device path not found: \"${prefs.devicePath}\"")
+    private suspend fun CoroutineScope.runSync(client: SubsonicClient, profile: DeviceProfile, forceResync: Boolean) {
+        val deviceDir = File(profile.devicePath)
+        if (profile.devicePath.isBlank() || !deviceDir.isDirectory) {
+            _progress.value = SyncProgress.Failed("Device path not found: \"${profile.devicePath}\"")
             return
         }
 
@@ -211,7 +211,7 @@ object DeviceSyncEngine {
                         gate.withPermit {
                             if (!isActive) return@withPermit
 
-                            val (destRelPath, downloadUrl, tag) = resolveDestination(song, prefs, client)
+                            val (destRelPath, downloadUrl, tag) = resolveDestination(song, profile, client)
                             val destFile = File(deviceDir, destRelPath)
 
                             _progress.value = SyncProgress.Syncing(
@@ -253,7 +253,7 @@ object DeviceSyncEngine {
                             val ok = downloadToFile(http, downloadUrl, destFile)
 
                             // Cover art
-                            if (ok && prefs.deviceCoverArt == "folder" && song.coverArt != null) {
+                            if (ok && profile.coverArt == "folder" && song.coverArt != null) {
                                 val coverFile = File(destFile.parentFile, "cover.jpg")
                                 if (!coverFile.exists()) {
                                     downloadToFile(http, client.coverArtUrl(song.coverArt, size = 600), coverFile)
@@ -284,7 +284,7 @@ object DeviceSyncEngine {
             if (!isActive) return
 
             // ── 4. Sync playlists as M3U files ────────────────────────────────
-            if (prefs.deviceSyncPlaylists) {
+            if (profile.syncPlaylists) {
                 val playlistDir = File(deviceDir, "Playlists").also { it.mkdirs() }
                 val playlists = client.getPlaylists()
                 for (stub in playlists) {
@@ -296,7 +296,7 @@ object DeviceSyncEngine {
                         // pass so the M3U path matches the file actually written to disk.
                         val canonicalArtist = entry.albumId?.let { albumArtistByAlbumId[it] }
                         val effectiveEntry = if (canonicalArtist != null) entry.copy(albumArtist = canonicalArtist) else entry
-                        val (trackPath, _, _) = resolveDestination(effectiveEntry, prefs, client)
+                        val (trackPath, _, _) = resolveDestination(effectiveEntry, profile, client)
                         lines.add("#EXTINF:${entry.duration},${entry.artist ?: ""} - ${entry.title}")
                         lines.add("../${trackPath.replace(File.separator, "/")}")
                     }
@@ -359,36 +359,36 @@ object DeviceSyncEngine {
         s.lowercase().replace(Regex("[^a-z0-9]"), "")
 
     /**
-     * Returns (relativePath, downloadUrl, syncTag) for a song given the current prefs.
+     * Returns (relativePath, downloadUrl, syncTag) for a song given the current profile.
      * `syncTag` identifies the exact encode settings used (format + bitrate, or "copy"
      * for an untouched original) so a later settings change can be detected even if a
      * file already exists at the target path.
      */
     private fun resolveDestination(
         song: SongDto,
-        prefs: DesktopPrefs,
+        profile: DeviceProfile,
         client: SubsonicClient
     ): Triple<String, String, String> {
         val srcExt = song.suffix.lowercase()
         val isLossless = srcExt in losslessExts
 
         val (ext, url, tag) = when {
-            prefs.deviceConvertFormat == "original" -> {
+            profile.convertFormat == "original" -> {
                 val e = srcExt.ifBlank { "mp3" }
                 Triple(e, client.streamUrl(song.id), "copy:$e")
             }
-            prefs.deviceConvertOnlyLossless && !isLossless -> {
+            profile.convertOnlyLossless && !isLossless -> {
                 val e = srcExt.ifBlank { "mp3" }
                 Triple(e, client.streamUrl(song.id), "copy:$e")
             }
             else -> {
-                val fmt = prefs.deviceConvertFormat
-                val u = client.streamUrl(song.id, maxBitRate = prefs.deviceConvertBitrate, format = fmt)
-                Triple(fmt, u, "$fmt:${prefs.deviceConvertBitrate}")
+                val fmt = profile.convertFormat
+                val u = client.streamUrl(song.id, maxBitRate = profile.convertBitrate, format = fmt)
+                Triple(fmt, u, "$fmt:${profile.convertBitrate}")
             }
         }
 
-        val relPath = buildRelativePath(song, prefs.deviceFolderTemplate, ext)
+        val relPath = buildRelativePath(song, profile.folderTemplate, ext)
         return Triple(relPath, url, tag)
     }
 
