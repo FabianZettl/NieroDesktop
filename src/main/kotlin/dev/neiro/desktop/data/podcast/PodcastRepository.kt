@@ -59,6 +59,68 @@ object PodcastRepository {
         persist(loadSubscriptions().filter { it.id != id })
     }
 
+    // ── OPML import/export ──────────────────────────────────────────────────────
+
+    /** Standard OPML 2.0 podcast outline — importable by any podcast app. */
+    fun exportOpml(): String {
+        val subs = loadSubscriptions()
+        val items = subs.joinToString("\n") { sub ->
+            "    <outline text=\"${xmlEscape(sub.title)}\" title=\"${xmlEscape(sub.title)}\" type=\"rss\" xmlUrl=\"${xmlEscape(sub.feedUrl)}\"/>"
+        }
+        return """
+            |<?xml version="1.0" encoding="UTF-8"?>
+            |<opml version="2.0">
+            |  <head>
+            |    <title>Neiro Podcast Subscriptions</title>
+            |  </head>
+            |  <body>
+            |$items
+            |  </body>
+            |</opml>
+        """.trimMargin()
+    }
+
+    data class OpmlImportResult(val added: Int, val alreadySubscribed: Int, val failed: Int)
+
+    /** Adds every feed URL found in an OPML file's <outline xmlUrl="..."> entries. */
+    suspend fun importOpml(xml: String): OpmlImportResult = withContext(Dispatchers.IO) {
+        val urls = extractOpmlFeedUrls(xml)
+        val existing = loadSubscriptions().map { it.feedUrl }.toSet()
+        var added = 0
+        var alreadySubscribed = 0
+        var failed = 0
+        for (url in urls) {
+            if (url in existing) {
+                alreadySubscribed++
+                continue
+            }
+            addSubscription(url).onSuccess { added++ }.onFailure { failed++ }
+        }
+        OpmlImportResult(added, alreadySubscribed, failed)
+    }
+
+    private fun extractOpmlFeedUrls(xml: String): List<String> = runCatching {
+        val factory = XMLInputFactory.newInstance().apply {
+            setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, false)
+            setProperty(XMLInputFactory.SUPPORT_DTD, false)
+        }
+        val reader = factory.createXMLStreamReader(xml.byteInputStream())
+        val urls = mutableListOf<String>()
+        while (reader.hasNext()) {
+            if (reader.next() == XMLStreamConstants.START_ELEMENT && reader.localName == "outline") {
+                reader.getAttributeValue(null, "xmlUrl")?.takeIf { it.isNotBlank() }?.let { urls.add(it) }
+            }
+        }
+        reader.close()
+        urls.distinct()
+    }.getOrElse { emptyList() }
+
+    private fun xmlEscape(s: String): String = s
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+
     // ── Episodes ──────────────────────────────────────────────────────────────────
 
     suspend fun fetchEpisodes(subscription: PodcastSubscription): List<PodcastEpisode> =

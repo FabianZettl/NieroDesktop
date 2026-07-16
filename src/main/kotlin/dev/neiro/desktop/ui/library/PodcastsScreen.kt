@@ -9,7 +9,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material3.*
@@ -43,6 +47,9 @@ fun PodcastsScreen(onOpen: (PodcastSubscription) -> Unit) {
     var showAddDialog by remember { mutableStateOf(false) }
     var addError by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var opmlBusy by remember { mutableStateOf(false) }
+    var opmlMessage by remember { mutableStateOf<String?>(null) }
+    var opmlFailed by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().background(palette.background)) {
         Row(
@@ -52,9 +59,67 @@ fun PodcastsScreen(onOpen: (PodcastSubscription) -> Unit) {
             Icon(Icons.Default.Podcasts, null, tint = palette.accent, modifier = Modifier.size(26.dp))
             Spacer(Modifier.width(10.dp))
             Text("Podcasts", color = palette.textPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(
+                enabled = !opmlBusy,
+                onClick = {
+                    val file = pickOpmlFile(forSave = false) ?: return@IconButton
+                    opmlBusy = true
+                    opmlMessage = null
+                    scope.launch {
+                        val result = runCatching { PodcastRepository.importOpml(file.readText()) }
+                        result.onSuccess { r ->
+                            opmlFailed = r.failed > 0 && r.added == 0
+                            opmlMessage = "Imported ${r.added}, ${r.alreadySubscribed} already subscribed" +
+                                if (r.failed > 0) ", ${r.failed} failed" else ""
+                        }.onFailure {
+                            opmlFailed = true
+                            opmlMessage = "Could not read OPML file: ${it.message}"
+                        }
+                        subs = PodcastRepository.loadSubscriptions()
+                        opmlBusy = false
+                    }
+                }
+            ) {
+                Icon(Icons.Default.FileUpload, "Import OPML", tint = palette.textSecondary)
+            }
+            IconButton(
+                enabled = !opmlBusy && subs.isNotEmpty(),
+                onClick = {
+                    val file = pickOpmlFile(forSave = true) ?: return@IconButton
+                    runCatching { file.writeText(PodcastRepository.exportOpml()) }
+                        .onSuccess { opmlFailed = false; opmlMessage = "Exported ${subs.size} subscription${if (subs.size == 1) "" else "s"} to ${file.name}" }
+                        .onFailure { opmlFailed = true; opmlMessage = "Could not write OPML file: ${it.message}" }
+                }
+            ) {
+                Icon(Icons.Default.FileDownload, "Export OPML", tint = palette.textSecondary)
+            }
             IconButton(onClick = { showAddDialog = true }) {
                 Icon(Icons.Default.Add, "Podcast abonnieren", tint = palette.accent)
             }
+        }
+
+        opmlMessage?.let { msg ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    if (opmlFailed) Icons.Default.Error else Icons.Default.CheckCircle,
+                    null,
+                    tint = if (opmlFailed) androidx.compose.ui.graphics.Color(0xFFE57373) else androidx.compose.ui.graphics.Color(0xFF4CAF50),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(msg, color = palette.textSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { opmlMessage = null }) { Text("Dismiss", color = palette.accent, fontSize = 12.sp) }
+            }
+        }
+        if (opmlBusy) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                color = palette.accent
+            )
+            Spacer(Modifier.height(8.dp))
         }
 
         if (subs.isEmpty()) {
@@ -130,6 +195,18 @@ fun PodcastsScreen(onOpen: (PodcastSubscription) -> Unit) {
             }
         )
     }
+}
+
+/** Native file dialog restricted to .opml/.xml. Returns null if cancelled. */
+private fun pickOpmlFile(forSave: Boolean): java.io.File? {
+    val mode = if (forSave) java.awt.FileDialog.SAVE else java.awt.FileDialog.LOAD
+    val dialog = java.awt.FileDialog(null as java.awt.Frame?, if (forSave) "Export Podcasts as OPML" else "Import OPML", mode)
+    if (forSave) dialog.file = "neiro-podcasts.opml"
+    else dialog.setFilenameFilter { _, name -> name.lowercase().let { it.endsWith(".opml") || it.endsWith(".xml") } }
+    dialog.isVisible = true
+    val name = dialog.file ?: return null
+    val dir = dialog.directory ?: return null
+    return java.io.File(dir, name)
 }
 
 @Composable
