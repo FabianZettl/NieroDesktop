@@ -36,6 +36,15 @@ sealed class SyncProgress {
     data class Failed(val message: String) : SyncProgress()
 }
 
+/** Snapshot of what's currently on the device — surfaced in the UI, no sync required to compute. */
+data class DeviceStats(
+    val songCount: Int,
+    val albumCount: Int,
+    val libraryBytes: Long,
+    val totalBytes: Long,
+    val usableBytes: Long
+)
+
 // ── Engine ────────────────────────────────────────────────────────────────────
 
 object DeviceSyncEngine {
@@ -50,6 +59,38 @@ object DeviceSyncEngine {
         job?.cancel()
         _progress.value = SyncProgress.Idle
     }
+
+    /**
+     * Walks the device folder to report what's currently on it — song/album counts,
+     * space used by the library, and free/total space on the volume. Cheap enough to
+     * call on screen load and after each sync; not run continuously.
+     */
+    suspend fun computeDeviceStats(deviceDir: File): DeviceStats? = withContext(Dispatchers.IO) {
+        if (!deviceDir.isDirectory) return@withContext null
+        runCatching {
+            var songCount = 0
+            var libraryBytes = 0L
+            val albumDirs = mutableSetOf<String>()
+            deviceDir.walkTopDown().forEach { file ->
+                if (file.isFile && file.extension.lowercase() in audioExts) {
+                    songCount++
+                    libraryBytes += file.length()
+                    file.parentFile?.let { albumDirs.add(it.relativeTo(deviceDir).invariantSeparatorsPath) }
+                }
+            }
+            val store = java.nio.file.Files.getFileStore(deviceDir.toPath())
+            DeviceStats(
+                songCount    = songCount,
+                albumCount   = albumDirs.size,
+                libraryBytes = libraryBytes,
+                totalBytes   = store.totalSpace,
+                usableBytes  = store.usableSpace
+            )
+        }.getOrNull()
+    }
+
+    /** Below this, refuse to start a sync — almost certain to fail partway through anyway. */
+    private const val MIN_FREE_BYTES = 100L * 1024 * 1024
 
     fun start(scope: CoroutineScope, client: SubsonicClient, prefs: DesktopPrefs, forceResync: Boolean = false) {
         if (job?.isActive == true) return
@@ -96,6 +137,13 @@ object DeviceSyncEngine {
         val deviceDir = File(prefs.devicePath)
         if (prefs.devicePath.isBlank() || !deviceDir.isDirectory) {
             _progress.value = SyncProgress.Failed("Device path not found: \"${prefs.devicePath}\"")
+            return
+        }
+
+        val usableBytes = runCatching { java.nio.file.Files.getFileStore(deviceDir.toPath()).usableSpace }.getOrDefault(Long.MAX_VALUE)
+        if (usableBytes < MIN_FREE_BYTES) {
+            val freeMb = usableBytes / (1024 * 1024)
+            _progress.value = SyncProgress.Failed("Only ${freeMb}MB free on device — free up space before syncing")
             return
         }
 
@@ -194,6 +242,13 @@ object DeviceSyncEngine {
                                 return@withPermit
                             }
 
+                            // Bail out before writing anything once the device is nearly full —
+                            // a clear stop beats letting dozens of downloads fail one by one.
+                            val freeNow = runCatching { java.nio.file.Files.getFileStore(deviceDir.toPath()).usableSpace }.getOrDefault(Long.MAX_VALUE)
+                            if (freeNow < MIN_FREE_BYTES) {
+                                throw java.io.IOException("Device ran out of space during sync (${freeNow / (1024 * 1024)}MB free)")
+                            }
+
                             destFile.parentFile?.mkdirs()
                             val ok = downloadToFile(http, downloadUrl, destFile)
 
@@ -208,8 +263,13 @@ object DeviceSyncEngine {
                             if (ok) {
                                 // Add to index so duplicates later in the list are also skipped
                                 indexMutex.withLock { deviceIndex.add(songFingerprint(song)) }
-                                manifestMutex.withLock { manifest[destRelPath] = tag }
-                                synced.incrementAndGet()
+                                val syncedCount = synced.incrementAndGet()
+                                manifestMutex.withLock {
+                                    manifest[destRelPath] = tag
+                                    // Save incrementally so a crash or kill mid-sync doesn't lose every
+                                    // manifest update made so far in this run — only the last <20 would be redone.
+                                    if (syncedCount % 20 == 0) saveManifest(deviceDir, manifest)
+                                }
                             } else {
                                 destFile.delete()
                                 errors.incrementAndGet()

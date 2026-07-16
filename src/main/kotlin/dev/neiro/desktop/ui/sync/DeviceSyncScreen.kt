@@ -39,6 +39,12 @@ fun DeviceSyncScreen() {
     val client   by AppState.client.collectAsState()
     var forceResync by remember { mutableStateOf(false) }
 
+    var deviceStats by remember { mutableStateOf<dev.neiro.desktop.sync.DeviceStats?>(null) }
+    LaunchedEffect(prefs.devicePath, progress is SyncProgress.Done) {
+        deviceStats = prefs.devicePath.takeIf { it.isNotBlank() }
+            ?.let { DeviceSyncEngine.computeDeviceStats(java.io.File(it)) }
+    }
+
     val cardBg     = if (isDark) palette.surface.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.82f)
     val cardBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
 
@@ -97,6 +103,34 @@ fun DeviceSyncScreen() {
                             fontSize = 12.sp
                         )
                     }
+                }
+            }
+
+            // ── Device stats ──────────────────────────────────────────────────
+            deviceStats?.let { stats ->
+                SyncCard(cardBg, cardBorder) {
+                    SyncGroupLabel("On Device")
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        DeviceStatItem("${stats.songCount}", "Songs", palette)
+                        DeviceStatItem("${stats.albumCount}", "Albums", palette)
+                        DeviceStatItem(formatBytes(stats.libraryBytes), "Library", palette)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    val usedFraction = if (stats.totalBytes > 0)
+                        ((stats.totalBytes - stats.usableBytes).toFloat() / stats.totalBytes).coerceIn(0f, 1f)
+                    else 0f
+                    LinearProgressIndicator(
+                        progress = { usedFraction },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        color = if (usedFraction > 0.9f) Color(0xFFE57373) else palette.accent,
+                        trackColor = palette.textSecondary.copy(alpha = 0.15f)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "${formatBytes(stats.totalBytes - stats.usableBytes)} used of ${formatBytes(stats.totalBytes)} · ${formatBytes(stats.usableBytes)} free",
+                        color = palette.textSecondary, fontSize = 11.sp
+                    )
                 }
             }
 
@@ -475,6 +509,21 @@ fun DeviceSyncScreen() {
 }
 
 // ── Private helpers ───────────────────────────────────────────────────────────
+
+@Composable
+private fun DeviceStatItem(value: String, label: String, palette: dev.neiro.desktop.ui.theme.NeiroPalette) {
+    Column {
+        Text(value, color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = palette.textSecondary, fontSize = 11.sp)
+    }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toDouble())
+    bytes >= 1L shl 20 -> "%.0f MB".format(bytes / (1L shl 20).toDouble())
+    bytes >= 1L shl 10 -> "%.0f KB".format(bytes / (1L shl 10).toDouble())
+    else -> "$bytes B"
+}
 
 @Composable
 private fun SyncCard(bg: Color, border: Color, content: @Composable ColumnScope.() -> Unit) {
