@@ -6,6 +6,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import dev.neiro.desktop.mpris.MprisService
 import dev.neiro.desktop.player.AutoDJ
+import dev.neiro.desktop.player.BookmarkSync
 import dev.neiro.desktop.player.LastFmLovedSync
 import dev.neiro.desktop.player.Scrobbler
 import dev.neiro.desktop.player.SleepTimer
@@ -21,6 +22,7 @@ fun main() = application {
     SleepTimer.start(scope)
     AutoDJ.start(scope)
     LastFmLovedSync.start(scope)
+    BookmarkSync.start(scope)
 
     val windowState = rememberWindowState(width = 1280.dp, height = 800.dp)
 

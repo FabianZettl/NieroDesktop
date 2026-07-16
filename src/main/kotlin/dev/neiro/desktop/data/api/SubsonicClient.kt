@@ -192,5 +192,24 @@ class SubsonicClient(
         all.firstOrNull { it.synced } ?: all.firstOrNull()
     }.getOrNull()
 
+    // ── Bookmarks (resume position) — foundation for audiobook/long-form "continue listening" ──
+
+    suspend fun getBookmarks(): List<BookmarkDto> = runCatching {
+        get("getBookmarks").bookmarks?.bookmark ?: emptyList()
+    }.getOrElse { emptyList() }
+
+    suspend fun createBookmark(songId: String, positionMs: Long, comment: String? = null): Boolean = runCatching {
+        val params = buildList {
+            add("id" to songId)
+            add("position" to "$positionMs")
+            comment?.let { add("comment" to it) }
+        }
+        get("createBookmark", params).status == "ok"
+    }.getOrElse { false }
+
+    suspend fun deleteBookmark(songId: String): Boolean = runCatching {
+        get("deleteBookmark", mapOf("id" to songId)).status == "ok"
+    }.getOrElse { false }
+
     fun close() = http.close()
 }

@@ -116,7 +116,22 @@ data class SubsonicResponse(
     // getInternetRadioStations
     val internetRadioStations: RadioStationsContainer? = null,
     // getSimilarSongs2
-    val similarSongs2: SimilarSongsResult? = null
+    val similarSongs2: SimilarSongsResult? = null,
+    // getBookmarks
+    val bookmarks: BookmarksContainer? = null
+)
+
+@Serializable
+data class BookmarksContainer(val bookmark: List<BookmarkDto> = emptyList())
+
+@Serializable
+data class BookmarkDto(
+    val position: Long = 0L,   // ms into the track
+    val username: String = "",
+    val comment: String? = null,
+    val created: String? = null,
+    val changed: String? = null,
+    val entry: SongDto? = null
 )
 
 @Serializable
